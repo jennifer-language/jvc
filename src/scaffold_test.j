@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.28.0
 #
 # White-box tests for scaffold.j: placeholder bindings, substitution, the
 # template/ extraction rule, and the built-in frame. All pure - no filesystem
@@ -303,17 +303,9 @@ func stampEscaping() {
     return fromArchive($data, "tar", bind());
 }
 
-# The kind is "archive" from 0.28.0 on (each library throws its own kind for
-# bad input) and "runtime" on 0.27.0; CI runs both. Once the floor is 0.28.0,
-# this becomes assertThrows("stampEscaping", "archive").
+# the archive library throws its own kind for bad input
 func testFromArchiveRefusesEscapingEntries() {
-    def kind as string init "";
-    try {
-        stampEscaping();
-    } catch (e) {
-        $kind = $e.kind;
-    }
-    testing.assertTrue($kind == "archive" or $kind == "runtime");
+    testing.assertThrows("stampEscaping", "archive");
 }
 
 # a placeholder that renders to a path climbing out is skipped too
