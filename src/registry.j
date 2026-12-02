@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.28.0
 
 /**
  * The registry client: discovery and version negotiation, deck metadata
@@ -24,6 +24,7 @@ use json;
 use encoding;
 use strings;
 use convert;
+use math;
 use lists;
 use maps;
 import "./deckname.j" as deckname;
@@ -1125,7 +1126,7 @@ func intOr(doc as json.Value, pointer as string, fallback as int) {
         return json.asInt($doc, $pointer);
     }
     if ($kind == "float") {
-        return convert.toInt(json.asFloat($doc, $pointer));
+        return math.trunc(json.asFloat($doc, $pointer));
     }
     return $fallback;
 }

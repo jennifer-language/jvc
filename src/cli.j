@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.28.0
 
 /**
  * The jvc command-line logic: the manifest verbs (`init`, `add`, `remove`,
@@ -36,6 +36,7 @@ use encoding;
 use time;
 use meta;
 use convert;
+use math;
 import "./manifest.j" as manifest;
 import "./manifestcheck.j" as manifestcheck;
 import "./deckname.j" as deckname;
@@ -504,7 +505,7 @@ func expiryLine(expiresAt as int, now as int, canRefresh as bool) {
     }
     # Integer operands still divide to a float, so the minutes are converted
     # back rather than assumed.
-    def left as int init convert.toInt(($expiresAt - $now) / 60);
+    def left as int init math.trunc(($expiresAt - $now) / 60);
     if ($left < 1) {
         return "valid until " + $stamp + " (under a minute)";
     }
@@ -2653,7 +2654,7 @@ func authcodePrompt(url as string, port as string, opened as bool) {
             "the port first, ssh -L " + $port + ":127.0.0.1:" + $port + ")";
     }
     return $out + "\nwaiting for the redirect (up to " +
-        convert.toString(convert.toInt(MAX_AUTHCODE_WAIT / 60)) + " min)...";
+        convert.toString(math.trunc(MAX_AUTHCODE_WAIT / 60)) + " min)...";
 }
 
 # emptyTokenReply is the zero value the exchange starts from.

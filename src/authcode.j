@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.28.0
 
 /**
  * The client half of the `authcode` login flow (client specification 5.1,
@@ -34,6 +34,7 @@ use os;
 use strings;
 use encoding;
 use convert;
+use math;
 use hash;
 use crypto;
 use httpd;
@@ -338,7 +339,7 @@ export func awaitCallback(l as Listener, state as string, seconds as int) {
 # waitText renders a wait in minutes when it is a whole number of them.
 func waitText(seconds as int) {
     if ($seconds >= 60 and $seconds % 60 == 0) {
-        return convert.toString(convert.toInt($seconds / 60)) + " min";
+        return convert.toString(math.trunc($seconds / 60)) + " min";
     }
     return convert.toString($seconds) + " s";
 }
@@ -362,11 +363,10 @@ export func openBrowser(url as string) {
     } elseif (os.PLATFORM == "windows") {
         return false;
     }
-    def opts as map of string to string init {};
-    $opts["stdout"] = "discard";
-    $opts["stderr"] = "discard";
     try {
-        def p as os.Process init os.spawn($argv, $opts);
+        def p as os.Process init os.spawnWith(
+            $argv,
+            os.SpawnOptions{stdout: "discard", stderr: "discard"});
         os.release($p);
         return true;
     } catch (err) {
