@@ -9,6 +9,7 @@
 #     jennifer test src/app_test.j
 
 use testing;
+use binary;
 
 # scratch returns a unique empty scratch directory.
 func scratch(label as string) {
@@ -437,6 +438,21 @@ func testPickRefFallsBackToHeadWhenUntagged() {
     fs.removeAll($root);
 }
 
+# every wildcard spelling the constraint grammar has asks for the head alike;
+# only "*" and "" did, so `--version any` was refused as a constraint
+func testPickRefTakesEveryWildcardSpellingOnAnUntaggedRepo() {
+    def repo as string init appRepo("untaggedany", "demo", "", "");
+    def root as string init scratch("untaggedanycache");
+    gitsource.ensureMirror($root, $repo);
+    for (def spec in ["*", "", "any", " any ", "\t*"]) {
+        def p as Pick init pickRef(gitsource.mirrorDir($root, $repo), $spec);
+        testing.assertTrue($p.ok);
+        testing.assertEqual($p.ref, "HEAD");
+    }
+    fs.removeAll($repo);
+    fs.removeAll($root);
+}
+
 # but an explicit constraint against an untagged repository is an error
 func testPickRefRefusesAConstraintOnAnUntaggedRepo() {
     def repo as string init appRepo("untagpin", "demo", "", "");
@@ -516,6 +532,39 @@ func testPickCommitRefusesARefShapedLikeAnId() {
     testing.assertContains($p.error, "has a ref of that name");
     fs.removeAll($repo);
     fs.removeAll($root);
+}
+
+# A registry's release is installed at its commit, never its tag, and a commit
+# the repository cannot produce is refused rather than replaced by the tag.
+func testAReleaseInstallsItsCommitOrNothing() {
+    def repo as string init appRepo("rel", "demo", manifestFor("demo", "1.0.0", ""), "1.0.0");
+    def head as string init headOf($repo);
+    def root as string init scratch("relroot");
+    def loc as Locations init where($root);
+    def r as Installation init installReleaseWith(
+        $loc,
+        $repo,
+        Pick{ok: true, ref: "1.0.0", version: "1.0.0", commit: $head, error: ""},
+        path.join($root, "cache"),
+        Prepare{run: preparedAsIs, context: ""},
+        Naming{deck: "", command: ""});
+    testing.assertTrue($r.ok);
+    testing.assertEqual($r.record.commit, $head);
+    testing.assertEqual($r.record.version, "1.0.0");
+    testing.assertFalse(isCommitPin($r.record));
+    def gone as string init "0123456789abcdef0123456789abcdef01234567";
+    def bad as Installation init installReleaseWith(
+        $loc,
+        $repo,
+        Pick{ok: true, ref: "1.0.0", version: "1.0.0", commit: $gone, error: ""},
+        path.join($root, "cache"),
+        Prepare{run: preparedAsIs, context: ""},
+        Naming{deck: "", command: ""});
+    fs.removeAll($root);
+    fs.removeAll($repo);
+    testing.assertFalse($bad.ok);
+    testing.assertContains($bad.message, "cannot produce commit " + $gone);
+    testing.assertContains($bad.message, "refusing to fall back to a ref");
 }
 
 func testInstallCommitRecordsAPin() {
@@ -1225,6 +1274,29 @@ func testInstalledFilesAreNotGroupWritable() {
     unpackInto($mirror, $commit, $dest);
     testing.assertEqual(fs.stat(path.join($dest, "data.txt")).mode & 0o022, 0);
     testing.assertEqual(fs.stat(path.join($dest, "demo")).mode & 0o777, 0o755);
+    fs.removeAll($repo);
+    fs.removeAll($root);
+}
+
+# A tree whose `git archive` is past 64 MiB is refused before it is read.
+func testAnAppTreePastSixtyFourMiBIsALimit() {
+    def repo as string init appRepo("huge", "demo", manifestFor("demo", "1.0.0", "demo"), "");
+    fs.writeBytes(path.join($repo, "blob.bin"), binary.make(67108865));
+    gitIn($repo, ["add", "-A"]);
+    gitIn($repo, ["-c", "user.email=t@x", "-c", "user.name=t", "commit", "-q", "-m", "two"]);
+    def root as string init scratch("hugeroot");
+    gitsource.ensureMirror(path.join($root, "cache"), $repo);
+    def mirror as string init gitsource.mirrorDir(path.join($root, "cache"), $repo);
+    def commit as string init strings.trim(gitIn($mirror, ["rev-parse", "HEAD"]).output);
+    def dest as string init path.join($root, "dest");
+    fs.mkdirAll($dest);
+    def kind as string init "";
+    try {
+        unpackInto($mirror, $commit, $dest);
+    } catch (err) {
+        $kind = $err.kind;
+    }
+    testing.assertEqual($kind, "limit");
     fs.removeAll($repo);
     fs.removeAll($root);
 }

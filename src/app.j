@@ -48,11 +48,13 @@ use path;
 use json;
 use strings;
 use convert;
+use lists;
 import "./deckname.j" as deckname;
 import "./manifest.j" as manifest;
 import "./git.j" as git;
 import "./gitsource.j" as gitsource;
 import "./constraint.j" as constraint;
+import "./catalog.j" as catalog;
 import "./safepath.j" as safepath;
 
 # The file recording what is installed, under the app root.
@@ -848,7 +850,7 @@ func pickFailed(message as string) {
  * still installable. An explicit constraint against an untagged repository is an
  * error rather than a silent branch install.
  * @param mirror {string} the local bare mirror directory
- * @param spec {string} the version constraint ("*" for any)
+ * @param spec {string} the version constraint (a wildcard, such as "*" or "any", for any)
  * @return {Pick} the chosen ref and commit
  */
 export func pickRef(mirror as string, spec as string) {
@@ -864,7 +866,9 @@ export func pickRef(mirror as string, spec as string) {
     }
     def tags as list of string init gitsource.versionTags($names);
     if (len($tags) == 0) {
-        if (not ($spec == "*" or $spec == "")) {
+        # Every wildcard spelling (`*`, `any`, "", with spaces) asks for no
+        # particular version; anything else names one this repository lacks.
+        if (not constraint.parseRange($spec).any) {
             return pickFailed("no released versions (the repository has no SemVer tags), " +
                 "so the constraint " + $spec + " cannot be satisfied");
         }
@@ -904,6 +908,27 @@ export func pickRef(mirror as string, spec as string) {
         }
     }
     return $picked;
+}
+
+# pinnedRelease checks that the mirror of url holds the commit a registry's
+# record pins (`gitsource.requirePinned`) and returns the release, or a failed
+# Pick carrying the refusal.
+func pinnedRelease(cacheRoot as string, url as string, release as Pick, deck as string) {
+    def label as string init $deck;
+    if ($label == "") {
+        $label = $url;
+    }
+    def cand as catalog.Candidate init catalog.candidate($label, $release.version);
+    $cand.kind = "git";
+    $cand.url = $url;
+    $cand.ref = $release.ref;
+    $cand.commit = $release.commit;
+    try {
+        gitsource.requirePinned($cacheRoot, $cand);
+    } catch (err) {
+        return pickFailed($err.message);
+    }
+    return $release;
 }
 
 # The shortest commit id `--commit` takes, which is git's own default
@@ -1018,6 +1043,10 @@ func manifestAt(mirror as string, ref as string) {
     try {
         return manifest.parse($text, manifest.detectFormat($present[0]));
     } catch (err) {
+        # A generic kind ("limit" for a manifest past its caps) is not rewrapped.
+        if (lists.contains(["limit", "timeout", "closed", "cancelled"], $err.kind)) {
+            throw $err;
+        }
         throw Error{
             kind: "manifest",
             message: $present[0] + ": " + $err.message,
@@ -1082,7 +1111,9 @@ func unpackInto(mirror as string, commit as string, dir as string) {
             col: 0
         };
     }
-    def data as bytes init fs.readBytes($tar);
+    # The whole tree, unlike a deck's: an app ships more than `src/`. Past
+    # git.MAX_ARCHIVE_BYTES it is refused before it is read.
+    def data as bytes init git.readArchive($tar, $commit);
     def count as int init 0;
     for (def e in safepath.unpack($data, "tar")) {
         if (strings.endsWith($e.name, "/")) {
@@ -1581,7 +1612,7 @@ export func installWith(
     cacheRoot as string,
     prep as Prepare,
     asked as Naming) {
-    return installFrom($loc, $url, $spec, "", $cacheRoot, $prep, $asked);
+    return installFrom($loc, $url, $spec, "", pickFailed(""), $cacheRoot, $prep, $asked);
 }
 
 /**
@@ -1607,7 +1638,35 @@ export func installCommitWith(
     if ($commit == "") {
         return noInstall("no commit given");
     }
-    return installFrom($loc, $url, "", $commit, $cacheRoot, $prep, $asked);
+    return installFrom($loc, $url, "", $commit, pickFailed(""), $cacheRoot, $prep, $asked);
+}
+
+/**
+ * `installWith` at the release a registry's `git` record names: its version,
+ * tag and commit. The commit is installed, never the tag (client
+ * specification 4.1): the mirror must hold that exact commit and no ref may
+ * share its name (`gitsource.requirePinned`), so a tag moved since the record
+ * was made changes nothing, and a commit the repository can no longer produce
+ * is refused rather than replaced by what the tag names now.
+ * @param loc {Locations} where apps and commands go
+ * @param url {string} the app's git URL, from the record
+ * @param release {Pick} the record's version, its tag as `ref`, and its commit
+ * @param cacheRoot {string} the git mirror cache root
+ * @param prep {Prepare} the step to run on the staged tree
+ * @param asked {Naming} the deck requested and any `--name`
+ * @return {Installation} what was installed, or the reason it failed
+ */
+export func installReleaseWith(
+    loc as Locations,
+    url as string,
+    release as Pick,
+    cacheRoot as string,
+    prep as Prepare,
+    asked as Naming) {
+    if (not $release.ok or $release.commit == "") {
+        return noInstall("no commit given");
+    }
+    return installFrom($loc, $url, "", "", $release, $cacheRoot, $prep, $asked);
 }
 
 /**
@@ -1620,13 +1679,15 @@ export func isCommitPin(r as Record) {
     return $r.version == "" and not ($r.commit == "") and $r.ref == $r.commit;
 }
 
-# installFrom is installWith and installCommitWith: a non-empty commit pins the
+# installFrom is installWith, installCommitWith and installReleaseWith: a
+# release that is ok is installed at its commit, a non-empty commit pins the
 # install to it, otherwise spec picks a version tag.
 func installFrom(
     loc as Locations,
     url as string,
     spec as string,
     commit as string,
+    release as Pick,
     cacheRoot as string,
     prep as Prepare,
     asked as Naming) {
@@ -1643,7 +1704,9 @@ func installFrom(
         $want = "*";
     }
     def picked as Pick;
-    if ($commit == "") {
+    if ($release.ok) {
+        $picked = pinnedRelease($cacheRoot, $url, $release, $asked.deck);
+    } elseif ($commit == "") {
         $picked = pickRef($mirror, $want);
     } else {
         $picked = pickCommit($mirror, $commit);

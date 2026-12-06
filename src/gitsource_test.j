@@ -12,6 +12,8 @@
 # (`catalog.add`, `git.run`).
 
 use testing;
+use convert;
+use lists;
 use strings;
 use archive;
 use binary;
@@ -202,6 +204,27 @@ func testCacheRootHonoursJvcCache() {
     os.setEnv("JVC_CACHE", "/tmp/explicit-cache");
     testing.assertEqual(cacheRoot(), "/tmp/explicit-cache");
     os.setEnv("JVC_CACHE", "");
+}
+
+# With no HOME and neither override, there is no per-user cache, and a fixed
+# directory under the system's temporary directory is one another local user
+# can create first, with a mirror whose hooks git runs as us.
+func testCacheRootNeedsAHome() {
+    def saved as map of string to string init {};
+    for (def name in ["HOME", "XDG_CACHE_HOME", "JVC_CACHE"]) {
+        $saved[$name] = os.getEnv($name);
+        os.setEnv($name, "");
+    }
+    testing.assertThrows("readTheCacheRoot", "cache");
+    os.setEnv("XDG_CACHE_HOME", "/tmp/xdg-cache");
+    testing.assertEqual(cacheRoot(), "/tmp/xdg-cache/jvc");
+    for (def name in maps.keys($saved)) {
+        os.setEnv($name, $saved[$name]);
+    }
+}
+
+func readTheCacheRoot() {
+    cacheRoot();
 }
 
 # --- reading a real repository ----------------------------------------------
@@ -402,6 +425,108 @@ func testArchiveBytesHoldsTheSrcTree() {
     fs.removeAll($repo);
 }
 
+# A deck's archive holds only what an install reads: `src/`, `template/` and
+# the manifest, never the rest of the repository.
+func testArchiveBytesHoldsOnlyWhatAnInstallReads() {
+    def repo as string init newRepo("onlyneeded");
+    fs.mkdirAll($repo + "/template");
+    fs.writeString($repo + "/template/app.j", "# frame\n");
+    fs.mkdirAll($repo + "/assets");
+    fs.writeString($repo + "/assets/big.bin", "not needed\n");
+    fs.writeString($repo + "/README.md", "readme\n");
+    commitTag($repo, "@acme/beta", "1.0.0", "v1.0.0", "");
+    def cache as string init freshCache("onlyneeded");
+    def r as Fetch init candidates($cache, $repo, "@acme/beta");
+    testing.assertTrue($r.ok);
+    def names as list of string init [];
+    for (def e in safepath.unpack(archiveBytes($cache, $r.candidates[0]), "tar")) {
+        $names[] = $e.name;
+    }
+    testing.assertTrue(lists.contains($names, "src/beta.j"));
+    testing.assertTrue(lists.contains($names, "template/app.j"));
+    testing.assertTrue(lists.contains($names, "deck.toml"));
+    testing.assertFalse(lists.contains($names, "README.md"));
+    testing.assertFalse(lists.contains($names, "assets/big.bin"));
+    fs.removeAll($repo);
+}
+
+# A deck whose src/ archives past 64 MiB is refused, kind "limit", before the
+# tar is read.
+func testADeckArchivePastSixtyFourMiBIsALimit() {
+    def repo as string init newRepo("hugedeck");
+    fs.mkdirAll($repo + "/src");
+    fs.writeBytes($repo + "/src/blob.bin", binary.make(67108865));
+    commitTag($repo, "@acme/beta", "1.0.0", "v1.0.0", "");
+    def cache as string init freshCache("hugedeck");
+    def r as Fetch init candidates($cache, $repo, "@acme/beta");
+    testing.assertTrue($r.ok);
+    def kind as string init "";
+    try {
+        archiveBytes($cache, $r.candidates[0]);
+    } catch (err) {
+        $kind = $err.kind;
+    }
+    testing.assertEqual($kind, "limit");
+    fs.removeAll($repo);
+}
+
+# tagMany puts n version tags (`v0.0.<i>`) on one commit, in one process.
+func tagMany(repo as string, n as int) {
+    def lines as list of string init [];
+    def head as string init gitIn($repo, ["rev-parse", "HEAD"]).output;
+    for (def i in 0..$n) {
+        $lines[] = "create refs/tags/v0.0." + convert.toString($i) + " " + $head;
+    }
+    def input as string init $repo + "/../tags-" + convert.toString($n) + ".txt";
+    fs.writeString($input, strings.join($lines, "\n") + "\n");
+    def script as string init 'exec git -C "$1" update-ref --stdin < "$2"';
+    testing.assertTrue(git.run(["sh", "-c", $script, "sh", $repo, $input]).ok);
+}
+
+# More than MAX_VERSION_TAGS version tags is refused, kind "limit".
+func testMoreThanFourThousandVersionTagsIsALimit() {
+    def repo as string init fixture("manytags");
+    tagMany($repo, 4097);
+    def kind as string init "";
+    try {
+        candidates(freshCache("manytags"), $repo, "@acme/beta");
+    } catch (err) {
+        $kind = $err.kind;
+    }
+    testing.assertEqual($kind, "limit");
+    fs.removeAll($repo);
+}
+
+# fastImportData is one `data` command of a git fast-import stream.
+func fastImportData(text as string) {
+    return "data " + convert.toString(len(encoding.encode("utf-8", $text))) + "\n" + $text + "\n";
+}
+
+# Many releases with large manifests are read in batches, so together they may
+# exceed the 16 MiB a single git run may print. The 2000 releases are made by
+# one `git fast-import`.
+func testManyReleasesWithLargeManifestsResolve() {
+    def repo as string init newRepo("bigmanifests");
+    def pad as string init "# " + strings.replicate("x", 9000) + "\n";
+    def stream as list of string init [];
+    for (def i in 1..2001) {
+        def v as string init "0.0." + convert.toString($i);
+        $stream[] = "commit refs/heads/main\nmark :" + convert.toString($i) +
+            "\ncommitter t <t@x> 1700000000 +0000\n" + fastImportData($v) +
+            "M 100644 inline deck.toml\n" + fastImportData(deckToml("@acme/beta", $v, "") + $pad) +
+            "M 100644 inline src/beta.j\n" + fastImportData("# " + $v + "\n") +
+            "reset refs/tags/v" + $v + "\nfrom :" + convert.toString($i) + "\n\n";
+    }
+    def input as string init $repo + "/../bigmanifests.fi";
+    fs.writeString($input, strings.join($stream, ""));
+    def script as string init 'exec git -C "$1" fast-import --quiet < "$2"';
+    testing.assertTrue(git.run(["sh", "-c", $script, "sh", $repo, $input]).ok);
+    def r as Fetch init candidates(freshCache("bigmanifests"), $repo, "@acme/beta");
+    testing.assertEqual($r.error, "");
+    testing.assertEqual(len($r.candidates), 2000);
+    fs.removeAll($repo);
+}
+
 # the archive is taken from the commit, so a tag moved after resolution cannot
 # change what gets installed
 func testArchiveBytesFollowsTheCommitNotTheTag() {
@@ -418,6 +543,71 @@ func testArchiveBytesFollowsTheCommitNotTheTag() {
         }
     }
     fs.removeAll($repo);
+}
+
+# --- a mirror belongs to one URL ----------------------------------------------
+
+# plantMirror leaves the mirror of other under the cache key of url, as a
+# collision of the two keys would.
+func plantMirror(cache as string, url as string, other as string) {
+    testing.assertTrue(ensureMirror($cache, $other).ok);
+    fs.mkdirAll(path.dir(mirrorDir($cache, $url)));
+    fs.rename(mirrorDir($cache, $other), mirrorDir($cache, $url));
+}
+
+# A mirror of another repository found under a URL's key is never read for
+# that URL: it is replaced by a fresh clone of the URL.
+func testAMirrorOfAnotherRemoteUnderTheKeyIsReplaced() {
+    def repo as string init fixture("ownera");
+    def other as string init newRepo("ownerb");
+    commitTag($other, "@acme/beta", "9.0.0", "v9.0.0", "");
+    def cache as string init freshCache("owner");
+    plantMirror($cache, $repo, $other);
+    def r as Fetch init candidates($cache, $repo, "@acme/beta");
+    testing.assertTrue($r.ok);
+    testing.assertEqual(len($r.candidates), 2);
+    testing.assertEqual($r.candidates[0].version, "1.0.0");
+    testing.assertEqual($r.candidates[1].version, "1.1.0");
+    testing.assertTrue(mirrorHolds(mirrorDir($cache, $repo), $repo));
+    fs.removeAll($repo);
+    fs.removeAll($other);
+}
+
+# A mirror with no recorded URL (a plain clone) is not trusted either.
+func testAMirrorWithNoRecordedUrlIsReplaced() {
+    def repo as string init fixture("unmarkeda");
+    def other as string init newRepo("unmarkedb");
+    commitTag($other, "@acme/beta", "9.0.0", "v9.0.0", "");
+    def cache as string init freshCache("unmarked");
+    def dir as string init mirrorDir($cache, $repo);
+    fs.mkdirAll(path.dir($dir));
+    testing.assertTrue(git.run(git.cloneArgv($other, $dir)).ok);
+    def r as Fetch init candidates($cache, $repo, "@acme/beta");
+    testing.assertTrue($r.ok);
+    testing.assertEqual(len($r.candidates), 2);
+    testing.assertEqual($r.candidates[0].version, "1.0.0");
+    fs.removeAll($repo);
+    fs.removeAll($other);
+}
+
+# The install path (a pinned commit, the mirror already present) checks the
+# mirror's URL too, rather than looking for the commit in whatever is there.
+func testAPinnedInstallReplacesAMirrorOfAnotherRemote() {
+    def repo as string init fixture("pinowna");
+    def other as string init newRepo("pinownb");
+    commitTag($other, "@acme/beta", "9.0.0", "v9.0.0", "");
+    def cache as string init freshCache("pinown");
+    def r as Fetch init candidates($cache, $repo, "@acme/beta");
+    testing.assertTrue($r.ok);
+    fs.removeAll(mirrorDir($cache, $repo));
+    plantMirror($cache, $repo, $other);
+    def entries as list of archive.Entry init safepath.unpack(
+        archiveBytes($cache, $r.candidates[0]),
+        "tar");
+    testing.assertTrue(len($entries) > 0);
+    testing.assertTrue(mirrorHolds(mirrorDir($cache, $repo), $repo));
+    fs.removeAll($repo);
+    fs.removeAll($other);
 }
 
 # --- the commit pin is the whole protection ----------------------------------

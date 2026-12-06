@@ -15,7 +15,7 @@
  *     ignored. Listing versions therefore costs no checkout.
  *   - **requirements come from that tag's manifest** (`deck.toml`,
  *     `deck.yaml`, `deck.yml` or `deck.json`), read out of a local bare mirror
- *     (every tag's in one `git cat-file --batch`), so the transitive resolver
+ *     (`git cat-file --batch`, many tags a process), so the transitive resolver
  *     sees a git deck's dependencies exactly as it sees a published deck's.
  *   - **the pin is the commit**, not a content hash: a tag can be moved, a
  *     commit cannot, so `camcorder.lock` records the SHA the tag pointed at.
@@ -23,9 +23,10 @@
  *     vendor path a release tarball takes.
  *
  * The mirror is cached per user (`$JVC_CACHE`, else `$XDG_CACHE_HOME/jvc`, else
- * `$HOME/.cache/jvc`, else a temp directory; see `cacheRoot`) and keyed by URL,
- * so several projects sharing a deck clone it once. Needs `git` on PATH and the
- * `exec` capability.
+ * `$HOME/.cache/jvc`; see `cacheRoot`) and keyed by URL, so several projects
+ * sharing a deck clone it once. A mirror is reused only when the URL it records
+ * (`jvc.url` in its config) is the one asked for; any other is re-cloned.
+ * Needs `git` on PATH and the `exec` capability.
  * @module gitsource
  * @example
  * import "./gitsource.j" as gitsource;
@@ -39,6 +40,8 @@ use fs;
 use path;
 use strings;
 use maps;
+use lists;
+use convert;
 import "./catalog.j" as catalog;
 import "./deckname.j" as deckname;
 import "./git.j" as git;
@@ -76,10 +79,14 @@ func skippedTag(tag as string, why as string) {
 
 /**
  * Return the directory git mirrors are cached in: `$JVC_CACHE` if set, else
- * `$XDG_CACHE_HOME/jvc`, else `$HOME/.cache/jvc`, else a temp directory. The
- * cache is per user rather than per project so two projects depending on the
- * same deck clone it once.
+ * `$XDG_CACHE_HOME/jvc`, else `$HOME/.cache/jvc`. The cache is per user rather
+ * than per project so two projects depending on the same deck clone it once.
+ *
+ * With none of the three set it throws. A fixed directory under the system's
+ * temporary directory is one any local user can create first, with a mirror
+ * whose config or hooks git then runs as whoever ran jvc.
  * @return {string} the cache root directory
+ * @throws {Error} kind "cache" when HOME, XDG_CACHE_HOME and JVC_CACHE are all unset
  */
 export func cacheRoot() {
     def explicit as string init os.getEnv("JVC_CACHE");
@@ -91,10 +98,17 @@ export func cacheRoot() {
         return path.join($xdg, "jvc");
     }
     def home as string init os.getEnv("HOME");
-    if (not ($home == "")) {
-        return path.join($home, ".cache", "jvc");
+    if ($home == "") {
+        throw Error{
+            kind: "cache",
+            message: "HOME is not set, so there is no cache directory for git mirrors; " +
+                "set HOME, or name one with JVC_CACHE",
+            file: "",
+            line: 0,
+            col: 0
+        };
     }
-    return path.join(os.tempDir(), "jvc-cache");
+    return path.join($home, ".cache", "jvc");
 }
 
 /**
@@ -126,9 +140,41 @@ export func ensureMirror(root as string, url as string) {
     }
     def dir as string init mirrorDir($root, $url);
     if (existsQuietly($dir)) {
-        return git.run(git.fetchArgv($dir));
+        if (mirrorHolds($dir, $url)) {
+            return git.run(git.fetchArgv($dir));
+        }
+        # Another remote's mirror (a key collision, or a mirror from before
+        # the URL was recorded) is discarded and cloned afresh: serving its
+        # tags for this URL would install another repository's code.
+        removeQuietly($dir);
+        if (existsQuietly($dir)) {
+            return git.Result{
+                ok: false,
+                output: "",
+                error: "the cached mirror " + $dir + " was cloned from another URL " +
+                    "and cannot be removed",
+                warning: ""
+            };
+        }
     }
     return cloneInto($url, $dir);
+}
+
+# MIRROR_URL_KEY is the mirror config key recording the URL, exactly as given,
+# that the mirror was cloned from. git's own `remote.origin.url` is not used:
+# git rewrites a local path to an absolute one.
+def const MIRROR_URL_KEY as string init "jvc.url";
+
+/**
+ * Report whether a cached mirror was cloned from exactly this URL: its
+ * `jvc.url` config holds one value, equal to url.
+ * @param dir {string} the mirror directory
+ * @param url {string} the remote git URL
+ * @return {bool} true when the mirror belongs to url
+ */
+export func mirrorHolds(dir as string, url as string) {
+    def r as git.Result init git.run(git.configGetArgv($dir, MIRROR_URL_KEY));
+    return $r.ok and $r.output == $url;
 }
 
 # existsQuietly is fs.exists answering false where it would throw (a path
@@ -161,10 +207,28 @@ func cloneInto(url as string, dir as string) {
             warning: ""
         };
     }
-    def cloned as git.Result init git.run(git.cloneArgv($url, $staging));
+    def cloned as git.Result;
+    try {
+        $cloned = git.run(git.cloneArgv($url, $staging));
+    } catch (stopped) {
+        # A clone the time limit ended leaves a partial repository behind.
+        removeQuietly($staging);
+        throw $stopped;
+    }
     if (not $cloned.ok) {
         removeQuietly($staging);
         return $cloned;
+    }
+    def marked as git.Result;
+    try {
+        $marked = git.run(git.configSetArgv($staging, MIRROR_URL_KEY, $url));
+    } catch (stopped) {
+        removeQuietly($staging);
+        throw $stopped;
+    }
+    if (not $marked.ok) {
+        removeQuietly($staging);
+        return $marked;
     }
     try {
         fs.rename($staging, $dir);
@@ -329,6 +393,35 @@ func commitOfTag(dir as string, tc as git.TagCommit) {
     return strings.trim($r.output);
 }
 
+/** The most version tags `candidates` reads from one remote; past it, kind "limit". */
+export def const MAX_VERSION_TAGS as int init 4096;
+
+/**
+ * How many object names one `git cat-file --batch` run reads in `candidates`,
+ * so that many releases stay under git's 16 MiB output cap.
+ */
+export def const BLOB_BATCH as int init 256;
+
+# readBlobsBatched is git.readBlobs over specs in runs of BLOB_BATCH names,
+# the answers joined in order; the first failed run fails the whole read.
+func readBlobsBatched(dir as string, specs as list of string) {
+    def all as list of git.Blob init [];
+    for (def at as int init 0; $at < len($specs); $at = $at + BLOB_BATCH) {
+        def end as int init $at + BLOB_BATCH;
+        if ($end > len($specs)) {
+            $end = len($specs);
+        }
+        def part as git.Blobs init git.readBlobs($dir, $specs[$at..$end]);
+        if (not $part.ok) {
+            return $part;
+        }
+        for (def b in $part.blobs) {
+            $all[] = $b;
+        }
+    }
+    return git.Blobs{ok: true, blobs: $all, error: ""};
+}
+
 /**
  * Read every version a git remote publishes, as catalog candidates. Clones or
  * refreshes the mirror, then reads each version tag's manifest (any of the
@@ -343,10 +436,10 @@ func commitOfTag(dir as string, tc as git.TagCommit) {
  * version, does not parse, or has a second manifest beside it fails the whole
  * read.
  *
- * Every manifest is read in **one** `git cat-file --batch` process, addressed
- * by the commit id the tag listing resolved rather than by the tag, so a
- * concurrent refresh moving a tag cannot pair one commit with another's
- * manifest.
+ * The manifests are read by `git cat-file --batch`, `BLOB_BATCH` object names
+ * a process, addressed by the commit id the tag listing resolved rather than
+ * by the tag, so a concurrent refresh moving a tag cannot pair one commit with
+ * another's manifest. More than `MAX_VERSION_TAGS` version tags is an error.
  *
  * `1.2.0` and `v1.2.0` name the same version. On the same commit they are one
  * candidate; on different commits the version means two things, which fails
@@ -355,6 +448,8 @@ func commitOfTag(dir as string, tc as git.TagCommit) {
  * @param url {string} the remote git URL
  * @param name {string} the deck name the manifest sources from this URL
  * @return {Fetch} the candidates, or the reason the remote could not be read
+ * @throws {Error} kind "limit" past `MAX_VERSION_TAGS`; kind "timeout" when
+ *     git does not finish in time
  */
 export func candidates(root as string, url as string, name as string) {
     if (not git.isAvailable()) {
@@ -377,10 +472,24 @@ export func candidates(root as string, url as string, name as string) {
     def specs as list of string init [];
     def specAt as map of string to int init {};
     def skipped as list of string init [];
+    def versionTagged as list of git.TagCommit init [];
     for (def tc in git.parseTagCommits($listed.output)) {
-        if (git.versionOfTag($tc.tag) == "") {
-            continue;
+        if (not (git.versionOfTag($tc.tag) == "")) {
+            $versionTagged[] = $tc;
         }
+    }
+    if (len($versionTagged) > MAX_VERSION_TAGS) {
+        throw Error{
+            kind: "limit",
+            message: $url + " has " + convert.toString(len($versionTagged)) +
+                " version tags, more than the " + convert.toString(MAX_VERSION_TAGS) +
+                " jvc reads",
+            file: "",
+            line: 0,
+            col: 0
+        };
+    }
+    for (def tc in $versionTagged) {
         def commit as string init commitOfTag($dir, $tc);
         if ($commit == "") {
             # A version tag on a tree or a blob is no release; like a tag
@@ -396,7 +505,7 @@ export func candidates(root as string, url as string, name as string) {
             }
         }
     }
-    def read as git.Blobs init git.readBlobs($dir, $specs);
+    def read as git.Blobs init readBlobsBatched($dir, $specs);
     if (not $read.ok) {
         return failed("cannot read the manifests of the tags of " + $url + ": " +
             $read.error);
@@ -525,6 +634,22 @@ export func hasCommit(dir as string, commit as string) {
  * @throws {Error} kind "git" when the archive cannot be produced
  */
 export func archiveBytes(root as string, cand as catalog.Candidate) {
+    return archiveCommit(requirePinned($root, $cand), $cand, "");
+}
+
+/**
+ * Make sure the mirror of a version record's repository holds the commit the
+ * record pins, and nothing else answers to it (client specification 4.1): the
+ * check every install from a registry's `git` record goes through, deck or
+ * app. The ref is never consulted, so a tag moved since the record was made
+ * changes nothing; a commit the repository can no longer produce is refused.
+ * @param root {string} the cache root
+ * @param cand {catalog.Candidate} the record, with kind "git"
+ * @return {string} the mirror directory, holding the commit
+ * @throws {Error} kind "git" when the pin is not a commit, the repository
+ *     cannot be reached, or it cannot produce that commit unambiguously
+ */
+export func requirePinned(root as string, cand as catalog.Candidate) {
     # A conforming registry never stores a `ref` shaped like an object id
     # (server specification 3), so a record carrying one is non-conforming or
     # tampered with; such a ref can stand in front of the object it imitates.
@@ -562,7 +687,9 @@ export func archiveBytes(root as string, cand as catalog.Candidate) {
     # A deck resolved from the registry names a commit without this client ever
     # having listed the remote's tags, so the mirror may not exist yet. Clone it
     # on demand; a deck resolved through `candidates` already has one.
-    if (not existsQuietly($dir)) {
+    # A mirror of another URL under this key is replaced, as `ensureMirror`
+    # replaces it.
+    if (not existsQuietly($dir) or not mirrorHolds($dir, $cand.url)) {
         def mirrored as git.Result init ensureMirror($root, $cand.url);
         if (not $mirrored.ok) {
             throw Error{
@@ -610,18 +737,54 @@ export func archiveBytes(root as string, cand as catalog.Candidate) {
             col: 0
         };
     }
-    return archiveCommit($dir, $cand, "");
+    return $dir;
+}
+
+# deckPaths returns the top-level names of a commit's tree a deck install
+# reads (`src`, `template` and the manifests), as far as the commit has them.
+func deckPaths(dir as string, cand as catalog.Candidate) {
+    def wanted as list of string init lists.concat(["src", "template"], manifest.manifestNames());
+    def listed as git.Result init git.run(git.topLevelArgv($dir, $cand.commit));
+    if (not $listed.ok) {
+        throw Error{
+            kind: "git",
+            message: "cannot list " + $cand.name + " at " + $cand.commit + ": " + $listed.error,
+            file: "",
+            line: 0,
+            col: 0
+        };
+    }
+    def out as list of string init [];
+    for (def name in strings.split($listed.output, "\n")) {
+        if (lists.contains($wanted, $name) and not lists.contains($out, $name)) {
+            $out[] = $name;
+        }
+    }
+    if (len($out) == 0) {
+        throw Error{
+            kind: "git",
+            message: $cand.name + " " + $cand.version + " at " + $cand.commit +
+                " holds no src/ directory and no deck manifest",
+            file: "",
+            line: 0,
+            col: 0
+        };
+    }
+    return $out;
 }
 
 # archiveCommit runs `git archive` for an already-vetted commit into a temp
 # file under tmpRoot ("" for the system temp directory) and returns the bytes.
-# The temp file is removed on every path, the throwing ones included.
+# Only the paths a deck install reads are archived (`deckPaths`), and a tar
+# past `git.MAX_ARCHIVE_BYTES` is refused unread. The temp file is removed on
+# every path, the throwing ones included.
 func archiveCommit(dir as string, cand as catalog.Candidate, tmpRoot as string) {
+    def paths as list of string init deckPaths($dir, $cand);
     # A real temp file rather than a name built from the commit: two jvc runs
     # fetching the same deck at once would otherwise write the same path.
     def out as string init fs.makeTempFile($tmpRoot, "jvc-archive");
     defer removeQuietly($out);
-    def r as git.Result init git.run(git.archiveArgv($dir, $cand.commit, $out));
+    def r as git.Result init git.run(git.archivePathsArgv($dir, $cand.commit, $out, $paths));
     if ($r.ok and git.isAmbiguousRef($r.warning)) {
         throw Error{
             kind: "git",
@@ -642,5 +805,5 @@ func archiveCommit(dir as string, cand as catalog.Candidate, tmpRoot as string) 
             col: 0
         };
     }
-    return fs.readBytes($out);
+    return git.readArchive($out, $cand.name + " " + $cand.version);
 }
