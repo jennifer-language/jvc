@@ -684,3 +684,38 @@ func scratchRoot() {
 func tearDown() {
     fs.removeAll(os.tempDir() + "/jvc_test_manifest");
 }
+
+# kindOfParse is the kind of error parsing text in a format throws, "" for none.
+func kindOfParse(text as string, format as string) {
+    try {
+        parse($text, $format);
+    } catch (err) {
+        return $err.kind;
+    }
+    return "";
+}
+
+# A manifest arrives from git tags and archives, so it is decoded under tight
+# caps, and a reached cap keeps its kind rather than becoming "manifest".
+func testADeepManifestIsALimitInEveryFormat() {
+    def json as string init "";
+    def yaml as string init "";
+    def toml as string init "x = ";
+    for (def i in 0..2000) {
+        $json = $json + "[";
+        $yaml = $yaml + "[";
+        $toml = $toml + "[";
+    }
+    testing.assertEqual(kindOfParse($json, "json"), "limit");
+    testing.assertEqual(kindOfParse($yaml, "yaml"), "limit");
+    testing.assertEqual(kindOfParse($toml, "toml"), "limit");
+    # past the manifest cap, far below the decoders' own
+    def nested as string init "";
+    for (def i in 0..MAX_DEPTH + 1) {
+        $nested = $nested + "[";
+    }
+    testing.assertEqual(kindOfParse($nested, "json"), "limit");
+    # a syntax error is still the manifest's own kind
+    testing.assertEqual(kindOfParse('{', "json"), "manifest");
+    testing.assertEqual(kindOfParse("[package", "toml"), "manifest");
+}

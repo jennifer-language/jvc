@@ -27,6 +27,7 @@
 use strings;
 use lists;
 use maps;
+use convert;
 import "./manifest.j" as manifest;
 import "./deckname.j" as deckname;
 import "./constraint.j" as constraint;
@@ -119,9 +120,10 @@ export func registryProblems(registries as list of manifest.Dependency) {
                 " name the same scope";
         } else {
             $seen[$key] = $dep.name;
-            if (not isRegistryUrl($dep.constraint)) {
+            def why as string init registryUrlProblem($dep.constraint);
+            if (not ($why == "")) {
                 $out[] = "[registries] " + $dep.name + " = \"" + $dep.constraint +
-                    "\": not a registry URL (an http:// or https:// base URL)";
+                    "\": not a registry URL (an http:// or https:// base URL): " + $why;
             }
         }
     }
@@ -150,20 +152,58 @@ func keySuggestion(key as string) {
 /**
  * Report whether a `[registries]` value is an absolute http(s) URL with a
  * host. Anything else is stored without complaint and then fails every install
- * with a connection error that names no table.
+ * with a connection error that names no table. See `registryUrlProblem`.
  * @param url {string} the mapping value
  * @return {bool} true when it can be a registry's base URL
  */
 export func isRegistryUrl(url as string) {
-    def u as string init strings.lower(strings.trim($url));
-    for (def scheme in ["https://", "http://"]) {
-        if (strings.startsWith($u, $scheme)) {
-            def rest as string init $u[len($scheme)..len($u)];
-            return not ($rest == "") and not strings.startsWith($rest, "/") and
-                strings.indexOf($rest, " ") < 0;
+    return registryUrlProblem($url) == "";
+}
+
+/**
+ * Say why a text is not a registry base URL, or "" when it is one: `http://`
+ * or `https://` (either case), then a host, an optional port and an optional
+ * path. Refused, rather than cleaned up:
+ *
+ * | Part | Why |
+ * | --- | --- |
+ * | userinfo (`user@`) | a credential in the URL, and the text before `@` reads as a host to a person but not to the client |
+ * | query (`?`), fragment (`#`) | neither belongs in a base URL; `http://evil.example?@127.0.0.1` names `evil.example` to the client |
+ * | whitespace, a control character (C0, DEL, C1) | never part of a URL; one can hide the rest of the text in a terminal |
+ * @param url {string} the text as given (not trimmed)
+ * @return {string} the reason, or ""
+ */
+export func registryUrlProblem(url as string) {
+    for (def ch in strings.chars($url)) {
+        def code as int init convert.toCodepoint($ch);
+        if ($code <= 0x20 or ($code >= 0x7f and $code <= 0x9f)) {
+            return "it holds whitespace or a control character";
         }
     }
-    return false;
+    def u as string init strings.lower($url);
+    def rest as string init "";
+    if (strings.startsWith($u, "https://")) {
+        $rest = $url[len("https://")..len($url)];
+    } elseif (strings.startsWith($u, "http://")) {
+        $rest = $url[len("http://")..len($url)];
+    } else {
+        return "it is not an http:// or https:// URL";
+    }
+    if (strings.contains($rest, "?") or strings.contains($rest, "#")) {
+        return "a registry base URL takes no query (?) or fragment (#)";
+    }
+    def authority as string init $rest;
+    def slash as int init strings.indexOf($rest, "/");
+    if ($slash >= 0) {
+        $authority = $rest[..$slash];
+    }
+    if (strings.contains($authority, "@")) {
+        return "a registry base URL takes no user information (user@)";
+    }
+    if ($authority == "" or strings.startsWith($authority, ":")) {
+        return "it names no host";
+    }
+    return "";
 }
 
 # isBlank reports whether a constraint is empty or only spaces and tabs.

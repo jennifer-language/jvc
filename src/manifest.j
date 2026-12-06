@@ -141,6 +141,28 @@ func raise(message as string) {
     throw Error{kind: "manifest", message: $message, file: "", line: 0, col: 0};
 }
 
+/**
+ * The deepest nesting a manifest document may have. A manifest arrives from
+ * git tags and archives, so it is decoded under caps far below the decoders'
+ * defaults; a real one nests three or four levels.
+ */
+export def const MAX_DEPTH as int init 32;
+
+/** The most nodes a manifest document may have. */
+export def const MAX_NODES as int init 100000;
+
+# The kinds a catch here never rewraps as "manifest": a reached cap, a timeout,
+# a closed stream and a cancelled task mean the same whoever reports them.
+def const GENERIC_KINDS as list of string init ["limit", "timeout", "closed", "cancelled"];
+
+# passGeneric rethrows an error of a generic kind unchanged, and returns for any
+# other, which the caller then reports as its own.
+func passGeneric(err as Error) {
+    if (lists.contains(GENERIC_KINDS, $err.kind)) {
+        throw $err;
+    }
+}
+
 # ptrEscape encodes a name as one JSON Pointer reference token (RFC 6901:
 # "~" -> "~0", "/" -> "~1"), so a scoped dependency key such as
 # "@jennifer/routeros" is addressed as a single key rather than a nested path.
@@ -399,11 +421,13 @@ func expectEntry(actual as string, header as string, key as string) {
         "whose header is above it, so move it above the " + $header + " line");
 }
 
-# decodeToml decodes TOML text, reporting a syntax error as a manifest error.
+# decodeToml decodes TOML text under the manifest caps, reporting a syntax
+# error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeToml(text as string) {
     try {
-        return toml.decode($text);
+        return toml.decodeWith($text, toml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
+        passGeneric($e);
         raise("not valid TOML: " + $e.message);
     }
 }
@@ -501,11 +525,13 @@ func yamlDeps(doc as yaml.Value, table as string) {
     return buildDeps($table, $keys, $values);
 }
 
-# decodeYaml decodes YAML text, reporting a syntax error as a manifest error.
+# decodeYaml decodes YAML text under the manifest caps, reporting a syntax
+# error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeYaml(text as string) {
     try {
-        return yaml.decode($text);
+        return yaml.decodeWith($text, yaml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
+        passGeneric($e);
         raise("not valid YAML: " + $e.message);
     }
 }
@@ -604,11 +630,13 @@ func jsonDeps(doc as json.Value, table as string) {
     return buildDeps($table, $keys, $values);
 }
 
-# decodeJson decodes JSON text, reporting a syntax error as a manifest error.
+# decodeJson decodes JSON text under the manifest caps, reporting a syntax
+# error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeJson(text as string) {
     try {
-        return json.decode($text);
+        return json.decodeWith($text, json.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
+        passGeneric($e);
         raise("not valid JSON: " + $e.message);
     }
 }

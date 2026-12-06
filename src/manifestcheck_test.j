@@ -71,12 +71,21 @@ func testARegistriesValueMustBeAnHttpUrl() {
 
 func testRegistryUrlsNeedASchemeAndAHost() {
     testing.assertTrue(isRegistryUrl("https://registry.example"));
-    testing.assertTrue(isRegistryUrl(" HTTP://127.0.0.1:8080 "));
+    testing.assertTrue(isRegistryUrl("HTTP://127.0.0.1:8080"));
+    testing.assertTrue(isRegistryUrl("https://registry.example/sub/"));
     testing.assertFalse(isRegistryUrl("https://"));
     testing.assertFalse(isRegistryUrl("https:///path"));
     testing.assertFalse(isRegistryUrl("file:///srv/registry"));
     testing.assertFalse(isRegistryUrl("registry.example"));
     testing.assertFalse(isRegistryUrl("https://reg istry"));
+    testing.assertFalse(isRegistryUrl(" https://registry.example"));
+    testing.assertFalse(isRegistryUrl("http://evil.example?@127.0.0.1"));
+    testing.assertFalse(isRegistryUrl("http://evil.example#@127.0.0.1/"));
+    testing.assertFalse(isRegistryUrl("https://registry.example/?x=1"));
+    testing.assertFalse(isRegistryUrl("https://user:secret@registry.example"));
+    testing.assertFalse(isRegistryUrl("https://registry.example\u0007"));
+    testing.assertFalse(isRegistryUrl("https://registry.example/\u009b31m"));
+    testing.assertFalse(isRegistryUrl("https://:8080"));
 }
 
 # An empty constraint is a placeholder or a slip, refused as the registry
