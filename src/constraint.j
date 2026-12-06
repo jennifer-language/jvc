@@ -363,11 +363,26 @@ export func matches(v as semver.Version, r as Range) {
     if (semver.isPrerelease($v) and not ($r.pre and sameCore($v, $r.lower))) {
         return false;
     }
+    # A caret or tilde range never matches a prerelease. The gate above already
+    # refuses one, since a partial cannot name a prerelease (`isPartial`
+    # refuses `^0.2.0-rc.1`); the check keeps this correct on its own.
+    if (($r.op == "^" or $r.op == "~") and semver.isPrerelease($v)) {
+        return false;
+    }
+    return withinRange($v, $r);
+}
+
+# withinRange is `matches` without the prerelease opt-in: whether v lies in r
+# by SemVer precedence alone.
+func withinRange(v as semver.Version, r as Range) {
+    if (not $r.valid) {
+        return false;
+    }
     if ($r.any) {
         return true;
     }
     if ($r.op == "^" or $r.op == "~") {
-        return rangeMatch($v, $r.lower, $r.upper);
+        return inRange($v, $r.lower, $r.upper);
     }
     def c as int init semver.compare($v, $r.lower);
     if ($r.op == ">=") {
@@ -504,17 +519,6 @@ func inRange(v as semver.Version, lower as semver.Version, upper as semver.Versi
     return semver.compare($v, $lower) >= 0 and semver.compare($v, $upper) < 0;
 }
 
-# rangeMatch evaluates a caret / tilde range against v. A numeric range never
-# matches a prerelease. `matches` already refuses one before this runs, since
-# a partial cannot name a prerelease (`isPartial` refuses `^0.2.0-rc.1`); the
-# check keeps this function correct on its own.
-func rangeMatch(v as semver.Version, lower as semver.Version, upper as semver.Version) {
-    if (semver.isPrerelease($v)) {
-        return false;
-    }
-    return inRange($v, $lower, $upper);
-}
-
 # sameCore reports whether two versions share a major.minor.patch, ignoring
 # whatever prerelease or build metadata either carries.
 func sameCore(a as semver.Version, b as semver.Version) {
@@ -551,6 +555,26 @@ export func satisfies(version as string, constraint as string) {
         return false;
     }
     return matches($u.version, $r);
+}
+
+/**
+ * Report whether a version lies in a constraint's range by SemVer precedence
+ * alone, **without** the prerelease opt-in of `satisfies`: `1.0.0-rc.1` lies in
+ * `"<1.0.0"` and in `"*"`. This is the reading for a range that excludes
+ * versions (deck specification 5, `[conflicts]`), where an unreleased version
+ * must not slip past. An invalid or unusable version, or a constraint outside
+ * the grammar, lies in nothing.
+ * @param version {string} the concrete version to test
+ * @param constraint {string} the constraint expression
+ * @return {bool} true when version lies in the range
+ */
+export func covers(version as string, constraint as string) {
+    def r as Range init parseRange($constraint);
+    def u as Usable init usable($version);
+    if (not $u.ok) {
+        return false;
+    }
+    return withinRange($u.version, $r);
 }
 
 /**

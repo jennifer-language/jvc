@@ -386,3 +386,22 @@ func testAVersionTooLongToHoldIsStillRefused() {
     testing.assertTrue(isUsableVersion("1.0.0-123456789012345678"));
     testing.assertTrue(isUsableVersion("1.0.0+12345678901234567890"));
 }
+
+# covers reads a range by precedence alone: a prerelease needs no opt-in.
+func testCoversIgnoresThePrereleaseOptIn() {
+    testing.assertTrue(covers("0.9.0-beta.1", "<1.0.0"));
+    testing.assertFalse(satisfies("0.9.0-beta.1", "<1.0.0"));
+    testing.assertTrue(covers("2.0.0-rc.1", "*"));
+    testing.assertTrue(covers("1.0.0-rc.1", "<1.0.0"));
+    testing.assertFalse(covers("1.0.0", "<1.0.0"));
+    testing.assertTrue(covers("1.2.1-dev", "^1.2.0"));
+    testing.assertTrue(covers("1.2.3-dev", "~1.2.0"));
+    testing.assertTrue(covers("1.0.0", "=1.0.0"));
+    testing.assertFalse(covers("1.0.0-rc.1", "=1.0.0"));
+}
+
+func testCoversRefusesWhatSatisfiesRefuses() {
+    testing.assertFalse(covers("not-a-version", "*"));
+    testing.assertFalse(covers("1.0.0", ">>1.0.0"));
+    testing.assertFalse(covers("99999999999999999999.0.0", "*"));
+}
