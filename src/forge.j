@@ -28,6 +28,7 @@ use strings;
 use json;
 use convert;
 import "http.j" as http;
+import "./deadline.j" as deadline;
 import "./about.j" as about;
 
 /** The GitHub REST API base URL. */
@@ -135,7 +136,7 @@ export func githubRepository(api as string, path as string) {
     $headers["Accept"] = "application/vnd.github+json";
     def resp as http.Response;
     try {
-        $resp = http.get($api + "/repos/" + $path, $headers);
+        $resp = deadline.get($api + "/repos/" + $path, $headers, deadline.METADATA_SECONDS);
     } catch (err) {
         return failed("could not reach GitHub to look up " + $path + ": " + $err.message +
             " (pass --repository-id to skip the lookup)");

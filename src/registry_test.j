@@ -12,6 +12,7 @@ use maps;
 use httpd;
 use task;
 use convert;
+use strings;
 
 func testPercentEncodeUnreserved() {
     testing.assertEqual(percentEncode("ansi"), "ansi");
@@ -226,6 +227,79 @@ func testParseDeckDocReadsGitCoordinates() {
     testing.assertEqual($cands[0].kind, "git");
     testing.assertEqual($cands[0].ref, "v1.0.0");
     testing.assertEqual(len($cands[0].commit), 40);
+}
+
+# --- caps on a deck record ---------------------------------------------------
+
+# recordWith is a one-deck record of n versions, the first carrying one extra
+# member `extra` (a JSON `"key":value` fragment, or "").
+func recordWith(n as int, extra as string) {
+    def parts as list of string init [];
+    for (def i in 0..$n) {
+        def member as string init '"url":"u"';
+        if ($i == 0 and not ($extra == "")) {
+            $member = $member + "," + $extra;
+        }
+        $parts[] = '"1.0.' + convert.toString($i) + '":{' + $member + '}';
+    }
+    return '{"name":"@acme/big","versions":{' + strings.join($parts, ",") + '}}';
+}
+
+# jsonEntries is a JSON object of n entries "<prefix><i>": value.
+func jsonEntries(n as int, prefix as string, value as string) {
+    def parts as list of string init [];
+    for (def i in 0..$n) {
+        $parts[] = '"' + $prefix + convert.toString($i) + '":"' + $value + '"';
+    }
+    return '{' + strings.join($parts, ",") + '}';
+}
+
+# limitKindOf is the kind parseDeckDoc throws for body, or "" when it reads it.
+func limitKindOf(body as string) {
+    try {
+        parseDeckDoc($body);
+    } catch (err) {
+        return $err.kind;
+    }
+    return "";
+}
+
+func testADeckRecordPastItsCapsIsALimit() {
+    testing.assertEqual(limitKindOf(recordWith(4096, "")), "");
+    testing.assertEqual(limitKindOf(recordWith(4097, "")), "limit");
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"requires":' + jsonEntries(256, "@a/d", "^1.0.0"))),
+        "");
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"requires":' + jsonEntries(257, "@a/d", "^1.0.0"))),
+        "limit");
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"engines":' + jsonEntries(17, "e", "*"))),
+        "limit");
+    def caps as list of string init [];
+    for (def i in 0..33) {
+        $caps[] = '"c' + convert.toString($i) + '"';
+    }
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"capabilities":[' + strings.join($caps, ",") + "]")),
+        "limit");
+}
+
+func testAnOverlongStringInADeckRecordIsALimit() {
+    def long as string init strings.replicate("1", 257);
+    testing.assertEqual(
+        limitKindOf('{"name":"@acme/x","versions":{"1.0.0-' + $long + '":{"url":"u"}}}'),
+        "limit");
+    testing.assertEqual(limitKindOf(recordWith(1, '"requires":{"@a/d":"' + $long + '"}')), "limit");
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"engines":{"jennifer":"' + $long + '"}')),
+        "limit");
+    testing.assertEqual(
+        limitKindOf('{"name":"@acme/' + $long + '","versions":{"1.0.0":{"url":"u"}}}'),
+        "limit");
+    testing.assertEqual(
+        limitKindOf(recordWith(1, '"engines":{"jennifer":"' + strings.replicate("1", 256) + '"}')),
+        "");
 }
 
 func testParseDeckDocDefaultsKindToTarGz() {
@@ -1032,6 +1106,21 @@ func testRetryAfterReadsOnlyDeltaSeconds() {
     testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "-5")), 0);
     testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "")), 0);
     testing.assertEqual(retryAfterOf(replyOf(429, "")), 0);
+}
+
+# Leading zeros are digits like any other, and a wait too long to write in six
+# digits is longer than any caller waits, not none at all: read as 0, a
+# `Retry-After: 1000000` had the login retried after 5 seconds.
+func testRetryAfterReadsLongAndZeroPaddedValues() {
+    testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "0000030")), 30);
+    testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "000")), 0);
+    testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "999999")), 999999);
+    testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "1000000")), RETRY_AFTER_MAX);
+    testing.assertEqual(
+        retryAfterOf(replyWithRetryAfter(429, "99999999999999999999999999")),
+        RETRY_AFTER_MAX);
+    testing.assertEqual(retryAfterOf(replyWithRetryAfter(429, "1000000x")), 0);
+    testing.assertTrue(retryAfterOf(replyWithRetryAfter(429, "1000000")) > 60);
 }
 
 # A 429 on /auth/device is a start to retry, not an error.

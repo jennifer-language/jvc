@@ -42,6 +42,7 @@ use json;
 use strings;
 use convert;
 import "http.j" as http;
+import "./deadline.j" as deadline;
 import "./about.j" as about;
 import "./registry.j" as registry;
 import "./scopemap.j" as scopemap;
@@ -303,7 +304,7 @@ export func trustedGrant(audience as string) {
     $headers["Accept"] = "application/json";
     def resp as http.Response init emptyResponse();
     try {
-        $resp = http.get($url, $headers);
+        $resp = deadline.get($url, $headers, deadline.METADATA_SECONDS);
     } catch (err) {
         return failedGrant("could not reach this job's identity provider: " +
             $err.message);

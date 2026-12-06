@@ -30,6 +30,7 @@ use maps;
 import "./deckname.j" as deckname;
 import "./catalog.j" as catalog;
 import "http.j" as http;
+import "./deadline.j" as deadline;
 import "./about.j" as about;
 
 # The fixed, unversioned path a registry serves its discovery document at. This
@@ -420,15 +421,68 @@ func foldKeys(m as map of string to string) {
     return $out;
 }
 
+# Caps on a deck record (`parseDeckDoc`), as the registry's own manifest
+# limits (apps/registry, `manifest.MAX_*`) plus a version count; past one the
+# record is refused with kind "limit".
+/** The most versions one deck record may list. */
+export def const MAX_VERSIONS as int init 4096;
+/** The most `requires` entries one version may list. */
+export def const MAX_REQUIRES as int init 256;
+/** The most capabilities one version may list. */
+export def const MAX_CAPABILITIES as int init 32;
+/** The most `engines` entries one version may list. */
+export def const MAX_ENGINES as int init 16;
+/** The longest name, version, constraint or capability a record may hold, in characters. */
+export def const MAX_FIELD as int init 256;
+
+# recordLimit is the kind "limit" error for a deck record past a cap.
+func recordLimit(what as string) {
+    return Error{
+        kind: "limit",
+        message: "the registry's deck record " + $what,
+        file: "",
+        line: 0,
+        col: 0
+    };
+}
+
+# capCount throws kind "limit" when the JSON array or object at pointer holds
+# more than max entries.
+func capCount(doc as json.Value, pointer as string, max as int, what as string) {
+    if (json.has($doc, $pointer) and json.length($doc, $pointer) > $max) {
+        throw recordLimit("lists more than " + convert.toString($max) + " " + $what);
+    }
+}
+
+# capField throws kind "limit" for a string longer than MAX_FIELD.
+func capField(value as string, what as string) {
+    if (len($value) > MAX_FIELD) {
+        throw recordLimit("holds a " + $what + " longer than " + convert.toString(MAX_FIELD) +
+            " characters");
+    }
+}
+
+# capMap checks a name -> value map read from a record: each key and value
+# within MAX_FIELD.
+func capMap(m as map of string to string, keyWhat as string, valueWhat as string) {
+    for (def key in $m) {
+        capField($key, $keyWhat);
+        capField($m[$key], $valueWhat);
+    }
+}
+
 /**
  * Parse a deck-record response body into the candidate versions it publishes.
  * The record's `versions` table becomes one `catalog.Candidate` per version,
  * carrying that version's delivery fields, its own `requires`, and its
  * `engines`. A body with no `versions` table (a 404 error body, or a deck with
  * no releases) yields an empty list rather than throwing.
+ *
+ * A record past a cap (`MAX_VERSIONS`, `MAX_REQUIRES`, `MAX_CAPABILITIES`,
+ * `MAX_ENGINES`, `MAX_FIELD`) is refused, not truncated.
  * @param body {string} the JSON response body
  * @return {list of catalog.Candidate} the deck's candidate versions
- * @throws {Error} when the body is not valid JSON
+ * @throws {Error} when the body is not valid JSON; kind "limit" past a cap
  */
 export func parseDeckDoc(body as string) {
     def doc as json.Value init json.decode($body);
@@ -436,12 +490,26 @@ export func parseDeckDoc(body as string) {
     if (not json.has($doc, "/versions")) {
         return $out;
     }
+    capCount($doc, "/versions", MAX_VERSIONS, "versions");
     # Folded on the way in, like every name jvc stores: a record or a
     # requirement spelled `@Acme/App` must meet the `@acme/app` the registry
     # files it under, or the fetch loop asks for it again for ever.
     def name as string init deckname.fold(strOr($doc, "/name"));
+    capField($name, "name");
     for (def version in json.keys($doc, "/versions")) {
+        capField($version, "version");
         def p as string init "/versions/" + deckname.ptrEscape($version);
+        capCount($doc, $p + "/requires", MAX_REQUIRES, "requirements in one version");
+        capCount($doc, $p + "/capabilities", MAX_CAPABILITIES, "capabilities in one version");
+        capCount($doc, $p + "/engines", MAX_ENGINES, "engines in one version");
+        def requires as map of string to string init readStringMap($doc, $p + "/requires");
+        capMap($requires, "name", "constraint");
+        def engines as map of string to string init readStringMap($doc, $p + "/engines");
+        capMap($engines, "name", "constraint");
+        def capabilities as list of string init readStringList($doc, $p + "/capabilities");
+        for (def c in $capabilities) {
+            capField($c, "capability");
+        }
         def kind as string init strOr($doc, $p + "/kind");
         if ($kind == "") {
             $kind = "tar.gz";
@@ -455,9 +523,9 @@ export func parseDeckDoc(body as string) {
             ref: strOr($doc, $p + "/ref"),
             commit: strOr($doc, $p + "/commit"),
             description: strOr($doc, $p + "/description"),
-            requires: foldKeys(readStringMap($doc, $p + "/requires")),
-            engines: readStringMap($doc, $p + "/engines"),
-            capabilities: readStringList($doc, $p + "/capabilities"),
+            requires: foldKeys($requires),
+            engines: $engines,
+            capabilities: $capabilities,
             yanked: boolOr($doc, $p + "/yanked"),
             registry: ""
         };
@@ -500,7 +568,10 @@ export func parseDeckRecord(body as string) {
  */
 export func fetchDeckRecord(client as Client, name as string, basePath as string) {
     def headers as map of string to string init about.headers();
-    def resp as http.Response init http.get(deckUrl(apiRoot($client, $basePath), $name), $headers);
+    def resp as http.Response init deadline.get(
+        deckUrl(apiRoot($client, $basePath), $name),
+        $headers,
+        deadline.METADATA_SECONDS);
     # Only a 404 means "no such deck"; any other non-2xx is an error, so an
     # outage is not reported as a typo in the name.
     if ($resp.status == 404) {
@@ -556,7 +627,7 @@ func requireSuccess(resp as http.Response, what as string) {
 export func resolve(client as Client, name as string, constraint as string, basePath as string) {
     def headers as map of string to string init about.headers();
     def url as string init resolveUrl(apiRoot($client, $basePath), $name, $constraint);
-    return resolutionOf(http.get($url, $headers), $name);
+    return resolutionOf(deadline.get($url, $headers, deadline.METADATA_SECONDS), $name);
 }
 
 # resolutionOf reads a `/resolve` response. The registry answers "no match" with
@@ -579,7 +650,7 @@ func resolutionOf(resp as http.Response, name as string) {
  */
 export func fetch(url as string) {
     def headers as map of string to string init about.headers();
-    return http.get($url, $headers);
+    return deadline.get($url, $headers, deadline.METADATA_SECONDS);
 }
 
 # jsonObject encodes alternating keys and string values as one JSON object.
@@ -937,7 +1008,10 @@ export func lacksFeature(baseUrl as string, feature as string) {
  */
 export func discover(client as Client) {
     def headers as map of string to string init about.headers();
-    def resp as http.Response init http.get(discoveryUrl($client.baseUrl), $headers);
+    def resp as http.Response init deadline.get(
+        discoveryUrl($client.baseUrl),
+        $headers,
+        deadline.METADATA_SECONDS);
     if ($resp.status == 404) {
         return legacyDiscovery();
     }
@@ -1173,8 +1247,18 @@ func subjectOf(doc as json.Value) {
 def const DIGITS as string init "0123456789";
 
 /**
- * Read a response's `Retry-After` as seconds. Only the delta-seconds form is
- * read; an HTTP date or a malformed value reads as 0 (not given).
+ * What `retryAfterOf` reads a delta-seconds value of more than six digits as:
+ * a wait of eleven days or more, which no caller waits out, so the exact
+ * figure does not matter and is never converted.
+ */
+export def const RETRY_AFTER_MAX as int init 999999;
+
+/**
+ * Read a response's `Retry-After` as seconds. Only the delta-seconds form (RFC
+ * 9110 10.2.3: digits, leading zeros allowed) is read, and one longer than
+ * six significant digits reads as `RETRY_AFTER_MAX`. The HTTP-date form, and
+ * a value that is neither, read as 0 (not given): no caller schedules by
+ * the clock, and a field a recipient cannot parse is one it may ignore.
  * @param resp {http.Response} the response
  * @return {int} the seconds to wait, or 0 when the response names none
  */
@@ -1183,15 +1267,26 @@ export func retryAfterOf(resp as http.Response) {
         return 0;
     }
     def value as string init strings.trim($resp.headers["retry-after"]);
-    if ($value == "" or len($value) > 6) {
+    if ($value == "") {
         return 0;
     }
+    def significant as string init "";
     for (def ch in strings.chars($value)) {
         if (not strings.contains(DIGITS, $ch)) {
             return 0;
         }
+        # Seven significant digits are enough to know it is over six.
+        if (not ($significant == "" and $ch == "0") and len($significant) < 7) {
+            $significant = $significant + $ch;
+        }
     }
-    return convert.toInt($value);
+    if ($significant == "") {
+        return 0;
+    }
+    if (len($significant) > 6) {
+        return RETRY_AFTER_MAX;
+    }
+    return convert.toInt($significant);
 }
 
 # openReply is a reply that leaves the login undecided: keep polling, and keep
@@ -1378,11 +1473,12 @@ func originOf(url as string) {
  */
 export func startDevice(client as Client, auth as Auth) {
     def headers as map of string to string init about.headers();
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         authUrl($client, $auth.deviceUrl),
         "application/json",
         '{}',
-        $headers);
+        $headers,
+        deadline.METADATA_SECONDS);
     return deviceStartOf($resp);
 }
 
@@ -1417,11 +1513,12 @@ func deviceStartOf(resp as http.Response) {
 export func pollToken(client as Client, auth as Auth, deviceCode as string) {
     def headers as map of string to string init about.headers();
     def body as string init jsonObject(["deviceCode", $deviceCode]);
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         authUrl($client, $auth.tokenUrl),
         "application/json",
         $body,
-        $headers);
+        $headers,
+        deadline.METADATA_SECONDS);
     return tokenReplyOf($resp);
 }
 
@@ -1497,11 +1594,12 @@ export func exchangeCode(
         "redirectUri",
         $redirectUri
     ]);
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         authUrl($client, $auth.tokenUrl),
         "application/json",
         $body,
-        $headers);
+        $headers,
+        deadline.METADATA_SECONDS);
     return tokenReplyOf($resp);
 }
 
@@ -1517,11 +1615,12 @@ export func exchangeCode(
 export func refreshToken(client as Client, auth as Auth, refreshToken as string) {
     def headers as map of string to string init about.headers();
     def body as string init jsonObject(["refreshToken", $refreshToken]);
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         authUrl($client, $auth.refreshUrl),
         "application/json",
         $body,
-        $headers);
+        $headers,
+        deadline.METADATA_SECONDS);
     return tokenReplyOf($resp);
 }
 
@@ -1591,7 +1690,10 @@ export func parseScopes(body as string) {
  */
 export func scopes(client as Client, basePath as string) {
     def headers as map of string to string init about.headers();
-    return scopesOf(http.get(apiRoot($client, $basePath) + "/scopes", $headers));
+    return scopesOf(deadline.get(
+        apiRoot($client, $basePath) + "/scopes",
+        $headers,
+        deadline.METADATA_SECONDS));
 }
 
 # scopesOf reads a `/scopes` response. A non-2xx is an error, not an empty
@@ -1741,11 +1843,12 @@ export func parseScopeReply(status as int, body as string) {
  */
 export func claimScope(client as Client, basePath as string, scope as string, token as string) {
     def body as string init scopeBody($scope);
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         apiRoot($client, $basePath) + "/claim",
         "application/json",
         $body,
-        bearer($token));
+        bearer($token),
+        deadline.METADATA_SECONDS);
     return parseScopeReply($resp.status, $resp.body);
 }
 
@@ -1768,11 +1871,12 @@ export func setOwner(
     add as bool,
     token as string) {
     def body as string init ownersBody($scope, $subject, $add);
-    def resp as http.Response init http.post(
+    def resp as http.Response init deadline.post(
         apiRoot($client, $basePath) + "/owners",
         "application/json",
         $body,
-        bearer($token));
+        bearer($token),
+        deadline.METADATA_SECONDS);
     return parseScopeReply($resp.status, $resp.body);
 }
 
