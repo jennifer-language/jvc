@@ -23,8 +23,8 @@ Two properties are easy to break:
   release candidate.
 - **It needs the real `git` binary**: `app_test.j` and `gitsource_test.j`
   build fixture repositories, `cli_test.j`'s publish tests read remotes from
-  one, and `git_test.j` clones a local repository to test the transport
-  allowlist.
+  one and its app test serves one with `git daemon` on 127.0.0.1, and
+  `git_test.j` clones a local repository to test the transport allowlist.
 
 An overlay can hide a **missing `use`** in the module it tests, because the
 overlay is spliced in after the module and its own `use` declarations resolve

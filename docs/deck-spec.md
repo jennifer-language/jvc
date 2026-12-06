@@ -203,9 +203,12 @@ version constraints** (string, §9).
   When a deck is published, its `[decks]` are recorded with that version in the
   registry (as `requires`, §10) and drive transitive resolution (§10.4).
 - `[conflicts]` names decks this deck **cannot** be installed alongside: a
-  conflict holds when the other deck's version satisfies the constraint (so
-  `"@old/jvc" = "<1.0.0"` conflicts with any `@old/jvc` before 1.0.0, and
-  `= "*"` conflicts with every version).
+  conflict holds when the other deck's version lies in the constraint's range
+  by SemVer precedence (so `"@old/jvc" = "<1.0.0"` conflicts with any
+  `@old/jvc` before 1.0.0, and `= "*"` conflicts with every version).
+  Prereleases are included: the opt-in that keeps a prerelease out of a
+  requirement (§9) does not apply, so `"<1.0.0"` conflicts with
+  `0.9.0-beta.1` and `1.0.0-rc.1`, and `"*"` with `2.0.0-rc.1`.
 - A **scoped** deck name (§7) contains a `/`, so its key **MUST** be quoted in
   TOML (`"@jennifer/routeros" = "^0.1.0"`). It is kept as a single key, which
   tools address as one JSON-Pointer reference token (RFC 6901 escaping).
@@ -619,7 +622,9 @@ What this document fixes is where those requirements come from: the manifest's
 `[decks]` and `[dev-decks]` (§5) for the roots, and each resolved version's own
 recorded `requires` (§10, §11) for everything below them. A missing deck or an
 unsatisfiable constraint set is a resolution error, and §10.2 stops at the first
-failure, so nothing is installed.
+failure, so nothing is installed. One resolution fetches at most 256 decks (the
+registry's own cap on a server-side resolution); a graph reaching past it is an
+error of kind `"limit"`.
 
 The reference resolver is `src/resolver.j`, which runs **in the CLI**: it is pure
 over a `src/catalog.j` of candidate versions and never fetches, so a deck it does
@@ -749,7 +754,13 @@ other.
 A covering lockfile **MUST** be installed as recorded. A lockfile that does not
 cover the manifest is **stale** - the manifest changed, or a dependency's needs
 moved - and the tool **MUST** resolve instead, and **SHOULD** report why. A
-lockfile that cannot be parsed **MUST** be an error, not a silent re-resolve.
+lockfile that cannot be parsed **MUST** be an error, not a silent re-resolve,
+and so **MUST** a malformed one:
+
+| Malformed | |
+| --- | --- |
+| document | not a JSON object; `lockfileVersion` absent or not `1`; `decks` absent or not an object; two deck names that fold to one deck (§7) |
+| entry | not an object; `version` absent or not a usable SemVer version; `url` absent; `kind` other than `tar.gz` or `git` (absent means `tar.gz`); the pin of its kind absent (`checksum`, or `ref` and `commit`) or the other kind's present; `engines` or `requires` not an object of strings; `capabilities` not an array of strings; `registry` not a string |
 
 A lockfile written before `requires` was recorded has none to check, which
 degrades to verifying the roots only.
@@ -870,6 +881,10 @@ that command into the project's command directory (`[package] bin-dir`, default
   to itself, so it survives the project being moved or cloned.
 - A tool **MUST NOT** overwrite a file in the command directory that it did not
   itself write.
+- A tool **SHOULD** refuse the command of a deck the project does not require
+  itself (a transitive dependency) when a command of that name is on `PATH`
+  outside the command directory: nobody chose that name, and a script that puts
+  the command directory first on `PATH` runs it in place of the other.
 
 This is distinct from installing an *app* (§14.2): a deck's command is a
 dependency, declared in the manifest and pinned in the lockfile, and is therefore
@@ -957,6 +972,10 @@ An app is installed **per user, onto `PATH`**, not vendored into a project.
   version tags **MAY** be installed at its default branch head, but an explicit
   version constraint against such a repository **MUST** then be an error rather
   than a silent branch install.
+- An app installed through a registry's `kind = "git"` record **MUST** be
+  installed at the record's `commit`, never at its `ref` (§10.5): a tag moved
+  since the record was made changes nothing, and a commit the repository cannot
+  produce is an error.
 - An app's own `[decks]` are resolved and vendored **into the app's directory**,
   so an app carries its dependencies privately.
 - A tool **MUST NOT** overwrite or remove a file in the command directory that it

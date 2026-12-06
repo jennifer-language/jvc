@@ -12,6 +12,7 @@ use testing;
 use convert;
 use httpd;
 use task;
+use net;
 
 # freshDir makes and returns a unique empty scratch directory.
 func freshDir(name as string) {
@@ -278,6 +279,27 @@ func testRunRegistryRefusesSomethingThatIsNotAUrl() {
     testing.assertFalse(runRegistry($dir, "@acme", "registry.internal").ok);
     testing.assertFalse(runRegistry($dir, "@acme", "https://").ok);
     testing.assertTrue(runRegistry($dir, "@acme", "https://registry.internal").ok);
+    fs.removeAll($dir);
+}
+
+# `jvc engine <range>`: the name left out is jennifer, not the range written
+# as an engine name; a name that is no engine is refused.
+func testEngineWithTheNameLeftOutIsJennifer() {
+    def dir as string init freshDir("enginebare");
+    runInit($dir, "demo");
+    def out as Outcome init runEngine($dir, ">=0.29.0", "");
+    testing.assertTrue($out.ok);
+    def m as manifest.Manifest init manifest.load($dir + "/deck.toml");
+    testing.assertEqual(manifest.depListGet($m.engines, "jennifer"), ">=0.29.0");
+    testing.assertFalse(manifest.depListHas($m.engines, ">=0.29.0"));
+    testing.assertEqual(len($m.engines), 1);
+    def other as Outcome init runEngine($dir, "node", ">=18.0.0");
+    testing.assertFalse($other.ok);
+    testing.assertContains($other.message, "unknown engine \"node\"");
+    testing.assertFalse(runEngine($dir, "nonsense", "").ok);
+    testing.assertTrue(runEngine($dir, "jennifer-tiny", ">=0.28.0").ok);
+    $m = manifest.load($dir + "/deck.toml");
+    testing.assertEqual(len($m.engines), 2);
     fs.removeAll($dir);
 }
 
@@ -746,6 +768,131 @@ func testReadLockReportsACorruptFile() {
     fs.removeAll($dir);
 }
 
+# lockErrorOf writes body as the lockfile of a fresh directory and returns
+# readLock's error ("" when it read the lock).
+func lockErrorOf(label as string, body as string) {
+    def dir as string init freshDir("lockshape" + $label);
+    fs.writeString($dir + "/" + LOCK_FILE, $body);
+    def got as Locked init readLock($dir);
+    fs.removeAll($dir);
+    if ($got.error == "") {
+        testing.assertTrue($got.present);
+    } else {
+        testing.assertEqual(len($got.decks), 0);
+    }
+    return $got.error;
+}
+
+# A tarball entry as writeLock writes it, with member key set to value (a JSON
+# fragment), replacing the one written or added; key "" changes nothing.
+func tarEntry(key as string, value as string) {
+    def keys as list of string init [
+        "version",
+        "url",
+        "kind",
+        "checksum",
+        "engines",
+        "requires",
+        "capabilities"
+    ];
+    def values as map of string to string init {
+        "version": '"1.0.0"',
+        "url": '"https://x/a.tar.gz"',
+        "kind": '"tar.gz"',
+        "checksum": '"sha256:aa"',
+        "engines": '{}',
+        "requires": '{}',
+        "capabilities": "[]"
+    };
+    if (not ($key == "")) {
+        if (not maps.has($values, $key)) {
+            $keys[] = $key;
+        }
+        $values[$key] = $value;
+    }
+    def parts as list of string init [];
+    for (def k in $keys) {
+        $parts[] = '"' + $k + '":' + $values[$k];
+    }
+    return '{' + strings.join($parts, ",") + '}';
+}
+
+# A lock document of one entry for @acme/alpha.
+func lockOne(entry as string) {
+    return '{"lockfileVersion":1,"decks":{"@acme/alpha":' + $entry + '}}';
+}
+
+# Deck specification 11.1: a lockfile that cannot be used is an error, never
+# read as an empty lock (which re-resolves without a word).
+func testAMalformedLockDocumentIsAnError() {
+    testing.assertEqual(lockErrorOf("ok", lockOne(tarEntry("", ""))), "");
+    testing.assertEqual(lockErrorOf("empty", '{"lockfileVersion":1,"decks":{}}'), "");
+    testing.assertContains(lockErrorOf("list", "[]"), "camcorder.lock holds no JSON object");
+    testing.assertContains(lockErrorOf("null", "null"), "holds no JSON object");
+    testing.assertContains(lockErrorOf("bare", '{}'), "has no lockfileVersion");
+    testing.assertContains(
+        lockErrorOf("v99", '{"lockfileVersion": 99, "decks": {}}'),
+        "lockfileVersion 99");
+    testing.assertContains(
+        lockErrorOf("vstr", '{"lockfileVersion": "1", "decks": {}}'),
+        "lockfileVersion");
+    testing.assertContains(lockErrorOf("nodecks", '{"lockfileVersion": 1}'), "no \"decks\" object");
+    testing.assertContains(
+        lockErrorOf("decklist", '{"lockfileVersion": 1, "decks": []}'),
+        "no \"decks\" object");
+}
+
+func testAMalformedLockEntryIsAnError() {
+    testing.assertContains(lockErrorOf("str", lockOne('"1.0.0"')), "@acme/alpha as a string");
+    testing.assertContains(
+        lockErrorOf("nover", lockOne('{"url":"u","kind":"tar.gz","checksum":"c"}')),
+        "with no version");
+    testing.assertContains(
+        lockErrorOf("badver", lockOne(tarEntry("version", '"not-a-version"'))),
+        "not a usable SemVer version");
+    testing.assertContains(
+        lockErrorOf("numver", lockOne(tarEntry("version", '1'))),
+        "version that is not a string");
+    testing.assertContains(lockErrorOf("kind", lockOne(tarEntry("kind", '"zip"'))), "kind \"zip\"");
+    testing.assertContains(
+        lockErrorOf("nosum", lockOne('{"version":"1.0.0","url":"u","kind":"tar.gz"}')),
+        "with no checksum");
+    testing.assertContains(
+        lockErrorOf(
+            "gitnocommit",
+            lockOne('{"version":"1.0.0","url":"u","kind":"git","ref":"v1.0.0"}')),
+        "with no commit");
+    testing.assertContains(
+        lockErrorOf("both", lockOne(tarEntry("commit", '"abc"'))),
+        "with a commit");
+    testing.assertContains(
+        lockErrorOf("reqs", lockOne(tarEntry("requires", '["@a/b"]'))),
+        "requires that is not an object");
+    testing.assertContains(
+        lockErrorOf("reqval", lockOne(tarEntry("requires", '{"@a/b":1}'))),
+        "requires entry @a/b");
+    testing.assertContains(
+        lockErrorOf("caps", lockOne(tarEntry("capabilities", '"net"'))),
+        "capabilities that are not an array");
+    testing.assertContains(
+        lockErrorOf("reg", lockOne(tarEntry("registry", 'true'))),
+        "registry that is not a string");
+    # An entry from before `kind` was recorded is a tarball, as written then.
+    testing.assertEqual(
+        lockErrorOf("nokind", lockOne('{"version":"1.0.0","url":"u","checksum":"c"}')),
+        "");
+}
+
+# Two names that fold to one deck would install it twice from two pins.
+func testALockNamingOneDeckTwiceIsAnError() {
+    testing.assertContains(
+        lockErrorOf(
+            "fold",
+            '{"lockfileVersion":1,"decks":{"@acme/alpha":' + tarEntry("", "") + ',"@Acme/Alpha":' +
+                tarEntry("", "") + '}}'),
+        "which name one deck");
+}
+
 # --- when the lockfile may be trusted ---------------------------------------
 
 func testLockIsUsableWhenItCoversTheRoots() {
@@ -1049,6 +1196,20 @@ func testConflictMiss() {
     def conflicts as list of manifest.Dependency init engineList("oldjvc", "<1.0.0");
     def resolved as list of catalog.Candidate init [resolution("oldjvc", "1.2.0")];
     testing.assertEqual(len(checkConflicts($conflicts, $resolved)), 0);
+}
+
+# Deck specification 5: "<1.0.0" conflicts with any version before 1.0.0 and
+# "*" with every version, prereleases included: no opt-in is needed to be
+# excluded.
+func testAPrereleaseMeetsAConflictWithoutOptingIn() {
+    def before as list of manifest.Dependency init engineList("oldjvc", "<1.0.0");
+    testing.assertEqual(len(checkConflicts($before, [resolution("oldjvc", "0.9.0-beta.1")])), 1);
+    testing.assertEqual(len(checkConflicts($before, [resolution("oldjvc", "1.0.0-rc.1")])), 1);
+    testing.assertEqual(len(checkConflicts($before, [resolution("oldjvc", "1.0.1-rc.1")])), 0);
+    def every as list of manifest.Dependency init engineList("oldjvc", "*");
+    testing.assertEqual(len(checkConflicts($every, [resolution("oldjvc", "2.0.0-rc.1")])), 1);
+    def caret as list of manifest.Dependency init engineList("oldjvc", "^0.9.0");
+    testing.assertEqual(len(checkConflicts($caret, [resolution("oldjvc", "0.9.5-dev")])), 1);
 }
 
 func testConflictNoneDeclared() {
@@ -1378,17 +1539,58 @@ func testLogoutWithoutATokenSaysSo() {
     fs.removeAll($dir);
 }
 
-# Valid JSON that is not an object used to throw at the first write, losing a
-# login the user had just approved.
-func testACredentialFileHoldingAListIsTreatedAsEmpty() {
+# A credentials file that is there but not a JSON object is an error naming
+# it, for every verb that reads or writes it. Read as empty, the next login
+# rewrote it with one entry and lost the other registries' tokens.
+func testADamagedCredentialFileIsAnErrorNotEmpty() {
     def dir as string init fs.makeTempDir("", "jvc-cred");
     def file as string init $dir + "/credentials.json";
-    fs.writeString($file, "[]");
     os.setEnv("JVC_CREDENTIALS", $file);
-    writeCredential("http://a.example", Credential{token: "ta", refresh: "", login: "alice"});
-    testing.assertEqual(readCredential("http://a.example").token, "ta");
+    for (def damaged in ["[]", '{"http://b.example": {"token": "tb"', "\"text\""]) {
+        fs.writeString($file, $damaged);
+        testing.assertThrows("readTheCredential", "credentials");
+        testing.assertThrows("writeTheCredential", "credentials");
+        testing.assertThrows("logOutWithACredential", "credentials");
+        testing.assertEqual(fs.readString($file), $damaged);
+    }
     os.setEnv("JVC_CREDENTIALS", "");
     fs.removeAll($dir);
+}
+
+func readTheCredential() {
+    readCredential("http://a.example");
+}
+
+func writeTheCredential() {
+    writeCredential("http://a.example", Credential{token: "ta", refresh: "", login: "alice"});
+}
+
+func logOutWithACredential() {
+    runLogout("http://a.example");
+}
+
+# With HOME unset and neither override given, there is no credentials file:
+# `.config/jvc/credentials.json` relative to the working directory would put a
+# login in the checkout and read a planted one. A job authorised by its
+# environment still needs no HOME.
+func testCredentialsNeedAHome() {
+    def saved as map of string to string init {};
+    for (def name in ["HOME", "XDG_CONFIG_HOME", "JVC_CREDENTIALS"]) {
+        $saved[$name] = os.getEnv($name);
+        os.setEnv($name, "");
+    }
+    testing.assertThrows("readTheCredential", "credentials");
+    testing.assertThrows("writeTheCredential", "credentials");
+    testing.assertFalse(fs.exists(path.join(os.cwd(), ".config", "jvc", "credentials.json")));
+    os.setEnv("JVC_TOKEN", "secret");
+    testing.assertTrue(canAuthorise(
+        "https://r.example",
+        registry.noAuth(),
+        "https://r.example/v1/yank"));
+    os.setEnv("JVC_TOKEN", "");
+    for (def name in maps.keys($saved)) {
+        os.setEnv($name, $saved[$name]);
+    }
 }
 
 # A refresh answered with no token used to be stored, which erased the entry.
@@ -2425,6 +2627,166 @@ func testATrustSummaryWarnsAboutAnyWorkflow() {
     testing.assertFalse(strings.contains($text, "warning"));
 }
 
+# dispatchOffline runs a command line with a credentials file that does not
+# exist, so `whoami` answers "not logged in" without the network.
+func dispatchOffline(args as list of string) {
+    def saved as string init os.getEnv("JVC_CREDENTIALS");
+    os.setEnv("JVC_CREDENTIALS", freshDir("argcreds") + "/none.json");
+    defer os.setEnv("JVC_CREDENTIALS", $saved);
+    return dispatch($args);
+}
+
+# A misspelt flag, an extra argument, or a valued flag with no value used to
+# be dropped silently; each is now refused, naming the token and the usage.
+func testAMalformedCommandLineIsRefused() {
+    def local as string init "http://127.0.0.1:1";
+    def typo as Outcome init dispatchOffline(["jvc", "whoami", "--deve", "--registry", $local]);
+    testing.assertFalse($typo.ok);
+    testing.assertContains(
+        $typo.message,
+        "jvc whoami: unknown option \"--deve\"\nusage: jvc whoami");
+    def extra as Outcome init dispatchOffline(["jvc", "whoami", "junk", "--registry", $local]);
+    testing.assertFalse($extra.ok);
+    testing.assertContains($extra.message, "unexpected argument \"junk\"");
+    def bare as Outcome init dispatchOffline(["jvc", "whoami", "--registry"]);
+    testing.assertFalse($bare.ok);
+    testing.assertContains($bare.message, "option \"--registry\" needs a value");
+    def claim as Outcome init dispatchOffline([
+        "jvc",
+        "claim",
+        "@acme",
+        "more",
+        "--registry",
+        $local
+    ]);
+    testing.assertContains($claim.message, "unexpected argument \"more\"");
+    testing.assertEqual(main(["jvc", "whoami", "--deve", "--registry", $local]), 1);
+}
+
+# `--flag=value` is the flag with that value.
+func testAFlagMayCarryItsValueAfterAnEqualsSign() {
+    def out as Outcome init dispatchOffline(["jvc", "whoami", "--registry=http://127.0.0.1:1"]);
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "not logged in to http://127.0.0.1:1");
+    def before as Outcome init dispatchOffline(["jvc", "--registry=http://127.0.0.1:1", "whoami"]);
+    testing.assertContains($before.message, "not logged in to http://127.0.0.1:1");
+}
+
+func testParseArgsChecksEveryToken() {
+    def add as ArgSpec init argSpecOf("add", "");
+    def good as Parsed init parseArgs(["jvc", "add", "@a/b", "^1.0.0", "--dev"], 1, $add);
+    testing.assertTrue($good.ok);
+    testing.assertEqual($good.pos, ["@a/b", "^1.0.0"]);
+    testing.assertContains(
+        parseArgs(["jvc", "add", "@a/b", "--dev=yes"], 1, $add).error,
+        "takes no value");
+    testing.assertContains(
+        parseArgs(["jvc", "add", "@a/b", "--dev", "--dev"], 1, $add).error,
+        "given twice");
+    testing.assertContains(parseArgs(["jvc", "add"], 1, $add).error, "missing argument");
+    testing.assertContains(
+        parseArgs(["jvc", "add", "@a/b", "-x"], 1, $add).error,
+        "unknown option \"-x\"");
+    def eq as Parsed init parseArgs(
+        [
+            "jvc",
+            "new",
+            "app",
+            "--from=@a/engine",
+            "--version",
+            "^1.0.0"
+        ],
+        1,
+        argSpecOf("new", "app"));
+    testing.assertTrue($eq.ok);
+    testing.assertEqual(
+        $eq.args,
+        ["jvc", "new", "app", "--from", "@a/engine", "--version", "^1.0.0"]);
+    def noValue as Parsed init parseArgs(
+        ["jvc", "new", "app", "--from", "--version", "1"],
+        1,
+        argSpecOf("new", "app"));
+    testing.assertContains($noValue.error, "\"--from\" needs a value");
+    # update takes any number of decks; install none.
+    testing.assertTrue(parseArgs(
+        ["jvc", "update", "@a/b", "@c/d", "@e/f"],
+        1,
+        argSpecOf("update", "")).ok);
+    testing.assertFalse(parseArgs(["jvc", "install", "@a/b"], 1, argSpecOf("install", "")).ok);
+    # every documented flag of trust, publish, pack and app install is known
+    testing.assertTrue(parseArgs(
+        [
+            "jvc",
+            "trust",
+            "@a/b",
+            "o/n",
+            "--workflow",
+            "w.yml",
+            "--refs",
+            "r",
+            "--provider",
+            "p",
+            "--repository-id",
+            "1",
+            "--remove"
+        ],
+        1,
+        argSpecOf("trust", "@a/b")).ok);
+    testing.assertTrue(parseArgs(
+        [
+            "jvc",
+            "publish",
+            "--remote",
+            "o",
+            "--repository",
+            "r",
+            "--tag",
+            "t",
+            "--no-verify"
+        ],
+        1,
+        argSpecOf("publish", "")).ok);
+    testing.assertTrue(parseArgs(
+        [
+            "jvc",
+            "pack",
+            "--out",
+            "d",
+            "--url",
+            "u",
+            "--operator-command",
+            "--no-verify"
+        ],
+        1,
+        argSpecOf("pack", "")).ok);
+    testing.assertTrue(parseArgs(
+        [
+            "jvc",
+            "app",
+            "install",
+            "@a/b",
+            "--version",
+            "^1",
+            "--name",
+            "x",
+            "--scope",
+            "user"
+        ],
+        1,
+        argSpecOf("app", "install")).ok);
+    def system as Parsed init parseArgs(
+        ["jvc", "--system", "app", "list"],
+        2,
+        argSpecOf("app", "list"));
+    testing.assertTrue($system.ok);
+    testing.assertFalse(parseArgs(
+        ["jvc", "app", "list", "--name", "x"],
+        1,
+        argSpecOf("app", "list")).ok);
+    testing.assertTrue(parseArgs(["jvc", "install", "--runtests"], 1, argSpecOf("install", "")).ok);
+    testing.assertTrue(parseArgs(["jvc", "login", "--no-browser"], 1, argSpecOf("login", "")).ok);
+}
+
 func testAnUnknownCommandStillReachesTheFallthrough() {
     # dispatchScope returns a sentinel for commands that are not its own, so a
     # verb it does not handle must fall through to the usual "unknown command"
@@ -2742,12 +3104,155 @@ func entryWithMode(name as string, body as string, mode as int) {
 
 # --- installing an app by registry name --------------------------------------
 
-# published builds candidates as a registry would return them.
+# published builds candidates as a registry would return them: a git release
+# pinned to a commit.
 func published(name as string, version as string, kind as string, url as string) {
     def c as catalog.Candidate init catalog.candidate($name, $version);
     $c.kind = $kind;
     $c.url = $url;
+    if ($kind == "git") {
+        $c.ref = $version;
+        $c.commit = MOVED_COMMIT;
+    }
     return $c;
+}
+
+# A git release is installed at its commit, so a record without one is refused
+# rather than installed from its tag.
+func testAnAppRecordWithoutACommitIsRefused() {
+    def c as catalog.Candidate init published("@acme/tool", "1.0.0", "git", "https://x/t.git");
+    $c.commit = "";
+    def s as AppSource init pickApp([$c], "@acme/tool", "*", "http://r");
+    testing.assertEqual($s.url, "");
+    testing.assertContains($s.error, "records no commit for @acme/tool 1.0.0");
+    def good as AppSource init pickApp(
+        [published("@acme/tool", "1.0.0", "git", "https://x/t.git")],
+        "@acme/tool",
+        "*",
+        "http://r");
+    testing.assertEqual($good.commit, MOVED_COMMIT);
+    testing.assertEqual($good.ref, "1.0.0");
+}
+
+# gitHere runs git in a working tree, as a fixed test identity.
+func gitHere(dir as string, args as list of string) {
+    return git.run(lists.concat(
+        ["git", "-C", $dir, "-c", "user.email=t@x", "-c", "user.name=t"],
+        $args));
+}
+
+# commitEntry writes the app's entry script printing `word`, commits it, and
+# returns the commit id.
+func commitEntry(repo as string, word as string) {
+    fs.writeString(
+        $repo + "/tool",
+        "#!/usr/bin/env -S jennifer run\nuse io;\nio.printf(\"" + $word + "\\n\");\n");
+    fs.chmod($repo + "/tool", 0o755);
+    gitHere($repo, ["add", "-A"]);
+    gitHere($repo, ["commit", "-q", "-m", $word]);
+    return gitHere($repo, ["rev-parse", "HEAD"]).output;
+}
+
+# gitDaemon serves every repository under root over git:// on 127.0.0.1, and
+# returns the process and its port once it accepts connections.
+func gitDaemon(root as string) {
+    def probe as net.Listener init net.listen("127.0.0.1:0");
+    def address as string init net.address($probe);
+    net.close($probe);
+    def port as string init $address[strings.lastIndexOf($address, ":") + 1..len($address)];
+    def p as os.Process init os.spawnWith(
+        [
+            "git",
+            "daemon",
+            "--export-all",
+            "--reuseaddr",
+            "--listen=127.0.0.1",
+            "--port=" + $port,
+            "--base-path=" + $root,
+            $root
+        ],
+        os.SpawnOptions{group: true});
+    for (def i in 0..50) {
+        try {
+            net.close(net.connect("127.0.0.1:" + $port));
+            break;
+        } catch (err) {
+            time.sleep(time.fromMilliseconds(100));
+        }
+    }
+    return Daemon{process: $p, port: $port};
+}
+
+# Daemon is a running git daemon.
+def struct Daemon {
+    process as os.Process,
+    port as string
+};
+
+# stopDaemon stops a git daemon and everything it started.
+func stopDaemon(d as Daemon) {
+    os.signal($d.process, "kill");
+    os.waitBytes($d.process);
+    os.release($d.process);
+}
+
+# stopStandIn shuts a stand-in registry down and waits for its task.
+func stopStandIn(srv as httpd.Server, t as task of int) {
+    httpd.shutdown($srv);
+    task.wait($t);
+}
+
+# A release is installed at the commit the registry's record pins (client
+# specification 4.1). The tag was force-moved after the record was made; the
+# install used to follow it to the new commit.
+func testAPublishedAppIsInstalledAtTheRecordedCommit() {
+    def root as string init fs.makeTempDir("", "jvc-pinned-app");
+    # Every cleanup is deferred, so a throw part way leaves no daemon, server
+    # or directory behind; they run in reverse, the directory last.
+    defer fs.removeAll($root);
+    def repo as string init $root + "/srv/tool";
+    fs.mkdirAll($repo);
+    git.run(["git", "-C", $repo, "init", "-q", "-b", "main"]);
+    fs.writeString(
+        $repo + "/deck.toml",
+        "[package]\nname = \"@acme/tool\"\nversion = \"1.0.0\"\nbin = \"tool\"\n");
+    def recorded as string init commitEntry($repo, "recorded");
+    gitHere($repo, ["tag", "1.0.0"]);
+    def moved as string init commitEntry($repo, "moved");
+    gitHere($repo, ["tag", "-f", "1.0.0"]);
+    def d as Daemon init gitDaemon($root + "/srv");
+    defer stopDaemon($d);
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return standInRegistry(
+            $srv,
+            {
+                "/deck @acme/tool": '{"name":"@acme/tool","versions":{"1.0.0":{' +
+                    '"version":"1.0.0","kind":"git","url":"git://127.0.0.1:' + $d.port +
+                    '/tool","ref":"1.0.0","commit":"' + $recorded + '","yanked":false,' +
+                    '"requires":{},"engines":{}}}}'
+            });
+    };
+    defer stopStandIn($srv, $t);
+    os.setEnv("JVC_CACHE", $root + "/cache");
+    defer os.setEnv("JVC_CACHE", "");
+    def loc as app.Locations init app.locations($root + "/scope", ".");
+    def step as AppStep init installAppStep(
+        $loc,
+        "@acme/tool",
+        "",
+        "",
+        "",
+        "http://" + httpd.address($srv));
+    def installed as string init "";
+    if ($step.ok) {
+        $installed = fs.readString($loc.store + "/tool/tool");
+    }
+    testing.assertTrue($step.ok);
+    testing.assertFalse($recorded == $moved);
+    testing.assertEqual($step.record.commit, $recorded);
+    testing.assertEqual($step.record.version, "1.0.0");
+    testing.assertContains($installed, "recorded");
 }
 
 func testAnAppPicksTheHighestSatisfyingVersion() {
@@ -2988,7 +3493,8 @@ func testALockRecordingAnInvalidNameIsRefused() {
     def dir as string init freshDir("lockname");
     fs.writeString(
         $dir + "/" + LOCK_FILE,
-        '{"decks": {"@../src": {"version": "1.0.0", "url": "https://x/a.tar.gz"}}}');
+        '{"lockfileVersion": 1, "decks": {"@../src": ' +
+            '{"version": "1.0.0", "url": "https://x/a.tar.gz"}}}');
     def got as Locked init readLock($dir);
     testing.assertContains($got.error, "invalid deck name: @../src");
     testing.assertEqual(len($got.decks), 0);
@@ -3027,6 +3533,43 @@ func testAddRefusesWhatInstallWouldRefuse() {
     testing.assertFalse(runAdd($dir, "@acme/tool", "^ 1", false).ok);
     testing.assertFalse(runAdd($dir, "@con/tool", "", false).ok);
     testing.assertTrue(runAdd($dir, "@jennifer-language/tool", "^1", false).ok);
+    fs.removeAll($dir);
+}
+
+# A constraint of only whitespace is the blank one install refuses, so the
+# commands that write one refuse it too; only an absent constraint ("") means
+# `*`. `isValidConstraint` reads a blank one as the wildcard, and `add` wrote
+# `"@acme/tool" = "   "` that the next install rejected.
+func testABlankConstraintIsRefusedNotWritten() {
+    def dir as string init freshDir("blankcons");
+    manifest.save(manifest.empty("@acme/app", "0.1.0"), $dir + "/" + INIT_MANIFEST);
+    for (def blank in ["   ", " ", "\t"]) {
+        def added as Outcome init runAdd($dir, "@acme/tool", $blank, false);
+        testing.assertFalse($added.ok);
+        testing.assertContains($added.message, "empty version constraint");
+        testing.assertFalse(runAdd($dir, "@acme/tool", $blank, true).ok);
+        testing.assertFalse(runConflict($dir, "@acme/x", $blank).ok);
+        testing.assertFalse(runEngine($dir, "other", $blank).ok);
+        testing.assertFalse(runEngine($dir, "jennifer", $blank).ok);
+        def app as Outcome init runAppInstall(
+            "https://example.invalid/x.git",
+            $blank,
+            "",
+            "",
+            "user",
+            "");
+        testing.assertFalse($app.ok);
+        testing.assertContains($app.message, "--version: empty version constraint");
+    }
+    def m as manifest.Manifest init manifest.load($dir + "/" + INIT_MANIFEST);
+    testing.assertEqual(len($m.decks), 0);
+    testing.assertEqual(len($m.devDecks), 0);
+    testing.assertEqual(len($m.conflicts), 0);
+    testing.assertEqual(len($m.engines), 0);
+    testing.assertTrue(runAdd($dir, "@acme/tool", "", false).ok);
+    testing.assertEqual(
+        manifest.depListGet(manifest.load($dir + "/" + INIT_MANIFEST).decks, "@acme/tool"),
+        "*");
     fs.removeAll($dir);
 }
 
@@ -3251,18 +3794,6 @@ func testTheCredentialFileIsNeverOpenToOthers() {
     writeCredential("https://r.example", Credential{token: "u", refresh: "", login: ""});
     testing.assertEqual(fs.stat($file).mode & 0o777, 0o600);
     testing.assertEqual(len(fs.list($dir + "/jvc")), 1);
-    os.setEnv("JVC_CREDENTIALS", "");
-    fs.removeAll($dir);
-}
-
-func testADamagedCredentialFileDoesNotCrashLogout() {
-    def dir as string init fs.makeTempDir("", "jvc-cred");
-    def file as string init $dir + "/credentials.json";
-    os.setEnv("JVC_CREDENTIALS", $file);
-    fs.writeString($file, '{"https://r.example": {"token": "trunc');
-    testing.assertEqual(readCredential("https://r.example").token, "");
-    writeCredential("https://r.example", Credential{token: "", refresh: "", login: ""});
-    testing.assertEqual(fs.readString($file) == "", false);
     os.setEnv("JVC_CREDENTIALS", "");
     fs.removeAll($dir);
 }
@@ -3535,6 +4066,40 @@ func testNoProjectCommandIsLinkedThroughALinkedBinDir() {
     fs.removeAll($dir + "_outside");
 }
 
+# A dependency of a dependency names its command with nobody asking, so a name
+# a command on PATH already has is refused, as `app install` refuses one; a
+# deck the project requires itself, or a name PATH has only in the project's
+# own command directory, is taken.
+func testATransitiveCommandMayNotShadowOneOnPath() {
+    def dir as string init freshDir("shadowbins");
+    def onPath as string init freshDir("shadowpath");
+    fs.writeString($onPath + "/routeros.j", "#!/bin/sh\n");
+    fs.mkdirAll($dir + "/bin");
+    fs.writeString($dir + "/bin/other.j", "#!/bin/sh\n");
+    def saved as string init os.getEnv("PATH");
+    os.setEnv("PATH", $onPath + ":" + $dir + "/bin:" + $saved);
+    def deck as catalog.Candidate init catalog.candidate("@jennifer/routeros", "0.1.0");
+    def other as catalog.Candidate init catalog.candidate("@jennifer/other", "0.1.0");
+    def bins as map of string to string init {
+        "@jennifer/routeros": "routeros.j",
+        "@jennifer/other": "other.j"
+    };
+    def refused as list of string init shadowingCommands($dir, "bin", [$deck, $other], $bins, []);
+    def required as list of string init shadowingCommands(
+        $dir,
+        "bin",
+        [$deck, $other],
+        $bins,
+        ["@Jennifer/RouterOS"]);
+    os.setEnv("PATH", $saved);
+    testing.assertEqual(len($refused), 1);
+    testing.assertContains($refused[0], "command routeros.j of @jennifer/routeros");
+    testing.assertContains($refused[0], $onPath + "/routeros.j");
+    testing.assertEqual(len($required), 0);
+    fs.removeAll($dir);
+    fs.removeAll($onPath);
+}
+
 # The project scope's store and bin come from the checkout; the other scopes'
 # directories are the user's own, where a link is their choice.
 func testAppWritesRefuseALinkedProjectStoreOrBin() {
@@ -3722,14 +4287,69 @@ func testCleartextIsRefusedOffThisMachine() {
     testing.assertContains(cleartextProblem("HTTP://127.evil.example"), "plain http://");
     testing.assertContains(cleartextProblem("http://localhost.evil:80"), "plain http://");
     testing.assertContains(cleartextProblem("http://127.0.0.1.evil.example"), "plain http://");
-    testing.assertContains(cleartextProblem("http://127.0.0.1@evil.example"), "plain http://");
+    testing.assertContains(cleartextProblem("http://127.0.0.1@evil.example"), "refusing");
     testing.assertEqual(cleartextProblem("https://registry.example"), "");
     testing.assertEqual(cleartextProblem("http://127.0.0.1:8080"), "");
     testing.assertEqual(cleartextProblem("http://localhost/reg"), "");
-    testing.assertEqual(cleartextProblem("http://u@[::1]:9/"), "");
+    testing.assertEqual(cleartextProblem("http://[::1]:9/"), "");
     os.setEnv("JVC_INSECURE_HTTP", "1");
     testing.assertEqual(cleartextProblem("http://registry.example"), "");
     os.setEnv("JVC_INSECURE_HTTP", $was);
+}
+
+# The http module ends the authority at the first `/`, `?` or `#` and dials
+# what follows the last `@` before it. Cut only at `/`, these named
+# 127.0.0.1 here and evil.example on the wire.
+func testTheLoopbackTestFindsTheHostTheClientDials() {
+    testing.assertFalse(isLoopbackUrl("http://evil.example?@127.0.0.1"));
+    testing.assertFalse(isLoopbackUrl("http://evil.example#@127.0.0.1/"));
+    testing.assertFalse(isLoopbackUrl("http://evil.example?x=/@127.0.0.1"));
+    testing.assertFalse(isLoopbackUrl("http://[::1]evil.example"));
+    testing.assertTrue(isLoopbackUrl("http://127.0.0.1?x"));
+    testing.assertTrue(isLoopbackUrl("http://u@127.0.0.1:8080/r"));
+    testing.assertTrue(isLoopbackUrl("http://[::1]:9/"));
+}
+
+# Whatever the loopback test says, credentials never go to a URL with a query,
+# a fragment, userinfo or a control character, even with JVC_INSECURE_HTTP=1.
+func testCredentialsAreNeverSentToAMalformedRegistryUrl() {
+    def was as string init os.getEnv("JVC_INSECURE_HTTP");
+    os.setEnv("JVC_INSECURE_HTTP", "");
+    testing.assertContains(cleartextProblem("http://evil.example?@127.0.0.1"), "refusing");
+    testing.assertContains(cleartextProblem("http://evil.example#@127.0.0.1/"), "refusing");
+    os.setEnv("JVC_INSECURE_HTTP", "1");
+    testing.assertContains(cleartextProblem("https://r.example/\u001b[2J"), "control character");
+    testing.assertContains(cleartextProblem("https://u:p@r.example"), "user information");
+    os.setEnv("JVC_INSECURE_HTTP", $was);
+}
+
+# --registry and $JVC_REGISTRY are checked like a [registries] value.
+func testAMalformedRegistryFlagOrVariableIsRefused() {
+    def was as string init os.getEnv("JVC_REGISTRY");
+    def kind as string init "";
+    try {
+        registryBase(["jvc", "query", "--registry", "http://evil.example?@127.0.0.1", "@a/b"]);
+    } catch (err) {
+        $kind = $err.kind;
+        testing.assertContains($err.message, "--registry");
+    }
+    testing.assertEqual($kind, "value");
+    os.setEnv("JVC_REGISTRY", "https://r.example#x");
+    $kind = "";
+    try {
+        registryBase(["jvc", "query", "@a/b"]);
+    } catch (err) {
+        $kind = $err.kind;
+        testing.assertContains($err.message, "$JVC_REGISTRY");
+    }
+    os.setEnv("JVC_REGISTRY", $was);
+    testing.assertEqual($kind, "value");
+    def dir as string init freshDir("badregurl");
+    runInit($dir, "demo");
+    def out as Outcome init runRegistry($dir, "@acme", "https://r.example?x");
+    fs.removeAll($dir);
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "not a registry URL");
 }
 
 func testAWriteToAnHttpRegistryIsRefused() {
@@ -3802,6 +4422,52 @@ func testATrustedEndpointOffOriginIsNotTheTarget() {
 func testTheLoginWindowIsCapped() {
     testing.assertEqual(loginWindow(600), 600);
     testing.assertEqual(loginWindow(86400), MAX_LOGIN_WAIT);
+}
+
+# slowTokenEndpoint starts a device login whose code lives 3 s, then answers
+# every poll "pending" after 2 s, until the server shuts down; returns the
+# number of polls.
+func slowTokenEndpoint(srv as httpd.Server) {
+    def polls as int init 0;
+    while (true) {
+        def req as httpd.Request;
+        try {
+            $req = httpd.accept($srv);
+        } catch (err) {
+            return $polls;
+        }
+        if (httpd.path($req) == "/v1/auth/device") {
+            httpd.respond(
+                $req,
+                200,
+                '{"deviceCode":"d","userCode":"U","verificationUri":"http://v.test",' +
+                    '"expiresIn":3,"interval":1}');
+            continue;
+        }
+        $polls = $polls + 1;
+        time.sleep(time.fromSeconds(2));
+        httpd.respond($req, 202, '{"error":"authorization_pending"}');
+    }
+    return $polls;
+}
+
+# The window is wall-clock time. Counting only the sleeps between polls, a
+# registry slow to answer each poll stretched a 3 s window to 9 s.
+func testTheLoginWindowIsMeasuredOnTheClock() {
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return slowTokenEndpoint($srv);
+    };
+    def base as string init "http://" + httpd.address($srv);
+    def started as int init time.unixMilliseconds(time.now());
+    def out as Outcome init deviceLogin($base, registry.newClient($base), deviceAuth());
+    def took as int init time.unixMilliseconds(time.now()) - $started;
+    httpd.shutdown($srv);
+    def polls as int init task.wait($t);
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "the code expired before it was approved");
+    testing.assertTrue($polls <= 2);
+    testing.assertTrue($took < 7000);
 }
 
 func testMappingAnHttpRegistryWarnsAtOnce() {
@@ -3912,6 +4578,67 @@ func testAVendoringFailureIsReported() {
 func testADeckMissingAfterItsFetchIsNamed() {
     testing.assertEqual(fetchedBefore({"@acme/a": true}, ["@acme/b", "@acme/a"]), "@acme/a");
     testing.assertEqual(fetchedBefore({"@acme/a": true}, ["@acme/b"]), "");
+}
+
+# chainRegistry serves `@acme/d<n>`, each requiring `@acme/d<n+1>`, up to
+# `@acme/d<length - 1>`, until the server shuts down; returns the number of
+# records it served.
+func chainRegistry(srv as httpd.Server, length as int) {
+    def served as int init 0;
+    while (true) {
+        def req as httpd.Request;
+        try {
+            $req = httpd.accept($srv);
+        } catch (err) {
+            return $served;
+        }
+        def name as string init httpd.query($req, "name");
+        if (not (httpd.path($req) == "/deck") or not strings.startsWith($name, "@acme/d")) {
+            httpd.respond($req, 404, '{"error":"no"}');
+            continue;
+        }
+        $served = $served + 1;
+        def n as int init convert.toInt($name[len("@acme/d")..len($name)]);
+        def requires as string init '{}';
+        if ($n + 1 < $length) {
+            $requires = '{"@acme/d' + convert.toString($n + 1) + '":"*"}';
+        }
+        httpd.respond(
+            $req,
+            200,
+            '{"name":"' + $name + '","versions":{"1.0.0":{"version":"1.0.0","kind":"git",' +
+                '"url":"https://example.test/d.git","ref":"1.0.0","commit":"' + MOVED_COMMIT +
+                '","yanked":false,"requires":' + $requires + ',"engines":{}}}}');
+    }
+    return $served;
+}
+
+# A registry answering every deck with a requirement on a new one cannot keep
+# jvc fetching: past MAX_GRAPH_DECKS the resolution stops with kind "limit".
+func testAGraphPastTheDeckLimitIsRefused() {
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return chainRegistry($srv, 300);
+    };
+    def url as string init "http://" + httpd.address($srv);
+    def kind as string init "";
+    def message as string init "";
+    try {
+        resolveRoots(
+            newMapper(noRegistries(), $url),
+            catalog.empty(),
+            {"@acme/d0": "*"},
+            noSources(),
+            anyInterpreter());
+    } catch (err) {
+        $kind = $err.kind;
+        $message = $err.message;
+    }
+    httpd.shutdown($srv);
+    def served as int init task.wait($t);
+    testing.assertEqual($kind, "limit");
+    testing.assertContains($message, "over the limit of 256");
+    testing.assertTrue($served <= 256);
 }
 
 # The empty constraint is refused only where it is written: `jvc add` with no
@@ -4321,8 +5048,14 @@ func testUpdateRefusesAMovedDeckTheLockPins() {
 # an artifact, which is past the point that matters), with the warning.
 func testInstallFromALockWarnsOfAMove() {
     def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    # The record agrees with the lock below (`lockRecordMismatch`), and its
+    # tarball has nothing to download from.
+    def bodies as map of string to string init movedBodies();
+    $bodies["/deck @jennifer/slack"] = '{"name":"@jennifer/slack","movedTo":"@deckyard/slack",' +
+        '"versions":{"0.1.0":{"version":"0.1.0","kind":"tar.gz","url":"","checksum":"",' +
+        '"yanked":true,"requires":{},"engines":{}}}}';
     def t as task of int init spawn {
-        return standInRegistry($srv, movedBodies());
+        return standInRegistry($srv, $bodies);
     };
     def url as string init "http://" + httpd.address($srv);
     def dir as string init freshDir("movedlock");
@@ -4341,6 +5074,81 @@ func testInstallFromALockWarnsOfAMove() {
         $out.message,
         "warning: " + movedMessage("@jennifer/slack", "@deckyard/slack") +
             ". Installed the locked 0.1.0");
+    fs.removeAll($dir);
+}
+
+# lockedTarball is a lock entry for @acme/alpha 1.2.0 from registry.
+func lockedTarball(registryUrl as string, checksum as string) {
+    def c as catalog.Candidate init catalog.candidate("@acme/alpha", "1.2.0");
+    $c.url = "http://127.0.0.1:1/alpha-1.2.0.tar.gz";
+    $c.checksum = $checksum;
+    $c.registry = $registryUrl;
+    return $c;
+}
+
+func testALockEntryIsComparedWithTheRegistryRecord() {
+    def reg as string init "http://r.test";
+    def published as list of catalog.Candidate init [lockedTarball("", "sha256:aa")];
+    testing.assertEqual(lockRecordMismatch(lockedTarball($reg, "sha256:aa"), $published, $reg), "");
+    def sum as string init lockRecordMismatch(lockedTarball($reg, "sha256:bb"), $published, $reg);
+    testing.assertContains(
+        $sum,
+        "@acme/alpha 1.2.0: camcorder.lock records checksum \"sha256:bb\"");
+    testing.assertContains($sum, "http://r.test records \"sha256:aa\"");
+    testing.assertContains($sum, "run `jvc update @acme/alpha`");
+    def moved as catalog.Candidate init lockedTarball($reg, "sha256:aa");
+    $moved.url = "https://evil.test/alpha.tar.gz";
+    testing.assertContains(lockRecordMismatch($moved, $published, $reg), "records url");
+    def other as catalog.Candidate init lockedTarball($reg, "sha256:aa");
+    $other.version = "9.9.9";
+    testing.assertContains(
+        lockRecordMismatch($other, $published, $reg),
+        "pins a version http://r.test does not publish");
+    def gitPub as catalog.Candidate init lockedTarball("", "");
+    $gitPub.kind = "git";
+    $gitPub.url = "https://git.test/alpha.git";
+    $gitPub.commit = MOVED_COMMIT;
+    def gitLock as catalog.Candidate init $gitPub;
+    testing.assertEqual(lockRecordMismatch($gitLock, [$gitPub], $reg), "");
+    $gitLock.commit = "0000000000000000000000000000000000000000";
+    testing.assertContains(lockRecordMismatch($gitLock, [$gitPub], $reg), "records commit");
+    testing.assertContains(
+        lockRecordMismatch(lockedTarball($reg, "sha256:aa"), [$gitPub], $reg),
+        "records kind \"tar.gz\"");
+}
+
+# A pull request that edits only camcorder.lock cannot point a deck at another
+# tarball: install compares the lock with the registry's record and stops.
+func testInstallRefusesALockTheRegistryContradicts() {
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return standInRegistry(
+            $srv,
+            {
+                "/deck @acme/alpha": '{"name":"@acme/alpha","versions":{"1.2.0":{' +
+                    '"version":"1.2.0",' +
+                    '"kind":"tar.gz","url":"http://127.0.0.1:1/alpha-1.2.0.tar.gz",' +
+                    '"checksum":"sha256:aa","requires":{},"engines":{}}}}'
+            });
+    };
+    def url as string init "http://" + httpd.address($srv);
+    def dir as string init freshDir("lockvsrecord");
+    runInit($dir, "demo");
+    runAdd($dir, "@acme/alpha", "^1.0.0", false);
+    writeLock($dir, [lockedTarball($url, "sha256:bb")]);
+    def bad as Outcome init runInstall($dir, $url, false, false);
+    writeLock($dir, [lockedTarball($url, "sha256:aa")]);
+    def good as Outcome init runInstall($dir, $url, false, false);
+    httpd.shutdown($srv);
+    task.wait($t);
+    testing.assertFalse($bad.ok);
+    testing.assertContains($bad.message, "@acme/alpha 1.2.0: camcorder.lock records checksum");
+    testing.assertFalse(strings.contains($bad.message, "installed"));
+    # the agreeing lock gets as far as the download, which has nowhere to go
+    testing.assertFalse(strings.contains($good.message, "camcorder.lock records"));
+    testing.assertContains(
+        $good.message,
+        "@acme/alpha 1.2.0 -> http://127.0.0.1:1/alpha-1.2.0.tar.gz");
     fs.removeAll($dir);
 }
 
@@ -4393,4 +5201,71 @@ func testQueryShowsTheMove() {
     testing.assertContains(
         $live.message,
         "moved to: @acme/new (jvc add, install and update refuse @acme/old)");
+}
+
+# --- what reaches the terminal ------------------------------------------------
+
+func testControlCharactersAreMadeVisible() {
+    testing.assertEqual(terminalSafe("a\u001b]0;t\u0007b\u001b[2Jc"), "a?]0;t?b?[2Jc");
+    testing.assertEqual(terminalSafe("line\n\tindented\r"), "line\n\tindented?");
+    testing.assertEqual(terminalSafe("del\u007f csi\u009b31m é"), "del? csi?31m é");
+}
+
+# escapingRegistry answers `/resolve` with escape sequences in every field it
+# prints, until the server shuts down.
+func escapingRegistry(srv as httpd.Server) {
+    while (true) {
+        def req as httpd.Request;
+        try {
+            $req = httpd.accept($srv);
+        } catch (err) {
+            return true;
+        }
+        if (not (httpd.path($req) == "/resolve")) {
+            httpd.respond($req, 404, '{"error":"no"}');
+            continue;
+        }
+        httpd.respond(
+            $req,
+            200,
+            '{"found":true,"name":"@acme/x","version":"1.0.0","kind":"tar.gz",' +
+                '"url":"https://e.test/x.tgz\u001b]0;pwned\u0007\u001b[2J",' +
+                '"checksum":"\u001b[31mRED","description":"desc\u001b[8mhidden"}');
+    }
+    return true;
+}
+
+# What jvc prints is filtered at the boundary: a registry's text cannot carry
+# an escape sequence to the terminal (here through `jvc query`, run as the
+# command is).
+func testTheCommandPrintsNoEscapeSequences() {
+    def src as string init fs.realpath("src");
+    if (fs.exists("cli.j")) {
+        $src = fs.realpath(".");
+    }
+    def dir as string init fs.makeTempDir("", "jvc-term");
+    fs.writeString(
+        $dir + "/run.j",
+        "use os;\nimport \"" + $src + "/cli.j\" as cli;\nexit cli.main(os.ARGS);\n");
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of bool init spawn {
+        return escapingRegistry($srv);
+    };
+    def r as os.Result init os.run([
+        verify.interpreter(),
+        "run",
+        $dir + "/run.j",
+        "query",
+        "--registry",
+        "http://" + httpd.address($srv),
+        "@acme/x"
+    ]);
+    httpd.shutdown($srv);
+    task.wait($t);
+    fs.removeAll($dir);
+    testing.assertEqual($r.stderr, "");
+    testing.assertContains($r.stdout, "@acme/x");
+    testing.assertContains($r.stdout, "?]0;pwned?");
+    testing.assertFalse(strings.contains($r.stdout, "\u001b"));
+    testing.assertFalse(strings.contains($r.stdout, "\u0007"));
 }

@@ -19,12 +19,12 @@ so no `-I` flag is needed.
 | Command                              | Does                                            |
 | ------------------------------------ | ----------------------------------------------- |
 | `init [name]`                        | create `deck.toml`, plus a deck skeleton for a scoped name (name defaults to the directory) |
-| `add <deck> [constraint] [--dev]`    | add/update a requirement (empty constraint → `*`); refused for a [moved deck](#moved-decks) |
+| `add <deck> [constraint] [--dev]`    | add/update a requirement (no constraint → `*`; one of only whitespace is refused); refused for a [moved deck](#moved-decks) |
 | `remove <deck> [--dev]`              | remove a requirement (refused when it is not there) |
 | `list`                               | print the manifest                              |
 | `check`                              | verify the interpreter is inside the deck's `[engines]` range |
-| `conflict <deck> [constraint]`       | declare a conflict with a deck (empty range → `*`) |
-| `engine [name] <range>`              | require a Jennifer engine version, `">=X.Y.Z"` or `">=X.Y.Z <A.B.C"` (name → `jennifer`) |
+| `conflict <deck> [constraint]`       | declare a conflict with a deck (no range → `*`; one of only whitespace is refused) |
+| `engine [name] <range>`              | require a Jennifer engine version, `">=X.Y.Z"` or `">=X.Y.Z <A.B.C"`; name `jennifer` (the default) or `jennifer-tiny` |
 | `source <deck> [git-url]`            | resolve a deck from a git remote (no url → back to the repository) |
 | `query <deck> [constraint]`          | ask the deck's repository for the best matching version |
 | `install [--dev] [--run-untrusted-tests]` | install exactly what `camcorder.lock` pins (resolving only if it is absent or stale) |
@@ -50,7 +50,23 @@ so no `-I` flag is needed.
 Aliases: `rm` (remove), `ls` (list), `sync` (install), `upgrade` (update),
 `search` (query); `app add`, `app ls`, `app upgrade`, `app remove` / `app rm`;
 `--help` / `-h` and `--version`. A valued flag such as `--registry <url>` may
-come before the command or after it.
+come before the command or after it, and may be written `--registry=<url>`.
+
+**The command line is checked before anything runs.** Each command takes the
+flags documented for it (its row above and its section; `app` subcommands
+also `--scope` and `--system`), plus `--registry <url>`, which every command
+takes; anything else is a usage error (exit 1) naming the token, followed by
+the command's usage line:
+
+| Refused | Example |
+| --- | --- |
+| an unknown or misspelt flag | `jvc add @acme/x --deve` |
+| a flag given twice | `jvc install --dev --dev` |
+| a valued flag without a value | `jvc query @acme/x --registry`, `--registry=` |
+| a value on a boolean flag | `jvc install --dev=true` |
+| a missing or an extra argument | `jvc add @acme/x ^1.0.0 extra` |
+
+No argument of jvc starts with `-`, so there is no `--` terminator.
 
 `--dev` targets the `[dev-decks]` section instead of `[decks]`. A `[decks]` /
 `[dev-decks]` dependency **must be scoped** (`@jennifer/routeros`), whether it
@@ -99,6 +115,11 @@ order:
 2. `$JVC_REGISTRY`
 3. `https://registry.jennifer-lang.dev` (default)
 
+A registry URL, from any of these or from `[registries]`, is `http://` or
+`https://`, a host, an optional port and an optional path. User information
+(`user@`), a query (`?`), a fragment (`#`), whitespace and control characters
+are refused, not cleaned up.
+
 A project's `[registries]` table (see below) comes first for anything about a
 deck in a mapped scope. `add`, `query`, `install`, `update` and `app install` /
 `app update` resolve each name through it, and so do the **writes**:
@@ -136,7 +157,7 @@ means an old repository, read as API v1 at `/`. So:
   which resolves locally.
 
 **Every request names jvc.** jvc sends
-`User-Agent: jvc/0.3.0 (Jennifer Vendor Console; +https://jvc.jennifer-lang.dev)`
+`User-Agent: jvc/0.4.0 (Jennifer Vendor Console; +https://jvc.jennifer-lang.dev)`
 (with its own version) to repositories, to GitHub's API and to download hosts,
 so an operator, a CDN or firewall rule, or a log can tell jvc
 from other HTTP traffic, and one release from another. Match on the `jvc/`
@@ -396,11 +417,14 @@ never from a hard-coded path: the provider, the flow and the endpoints. So:
   repository, and a known flow advertised without the fields to run it is
   refused as such;
 - a `429` when starting the login is retried once, after its `Retry-After`;
-  one past 60 s is reported rather than waited out;
+  one past 60 s is reported rather than waited out. Only the delta-seconds form
+  is read (leading zeros allowed, more than six significant digits read as
+  past 60 s); an HTTP date or any other value counts as none given;
 - under `device`, polling waits the interval the repository asks for and doubles it on a `429`
   or a server fault, or waits a longer `Retry-After` (capped at 60 s), giving
   up after four faults in a row or when the code expires, and after fifteen
-  minutes whatever lifetime the repository gave the code.
+  minutes whatever lifetime the repository gave the code. The window is
+  wall-clock time, polls included.
 
 **Credentials never travel over plain `http://` to another machine.** `login`
 and every write (`publish`, `yank`, `claim`, `owners`, `trust`) refuse a
@@ -408,12 +432,21 @@ registry whose base URL is `http://` unless its host is this machine (`localhost
 `127.0.0.0/8`, `[::1]`), because the device code, the tokens and `$JVC_TOKEN`
 would all cross the network readable. Set `JVC_INSECURE_HTTP=1` to allow one on
 purpose, a registry on a network you trust, say. `jvc registry` warns as soon as
-you map a scope to such a URL.
+you map a scope to such a URL. The host is read as the HTTP client reads it
+(the authority ends at the first `/`, `?` or `#`), and a URL the registry-URL
+rules above refuse gets no credential, `JVC_INSECURE_HTTP=1` or not.
 
-The token is stored in `$XDG_CONFIG_HOME/jvc/credentials.json` (override with
-`$JVC_CREDENTIALS`), owner-readable only, **keyed by repository URL** so a token
-is never sent to a host other than the one that issued it. `jvc logout` forgets
-the local copy; revoking the grant at the provider is a separate act.
+The token is stored in `$XDG_CONFIG_HOME/jvc/credentials.json`, else
+`$HOME/.config/jvc/credentials.json` (override with `$JVC_CREDENTIALS`),
+owner-readable only, **keyed by repository URL** so a token is never sent to a
+host other than the one that issued it. `jvc logout` forgets the local copy;
+revoking the grant at the provider is a separate act.
+
+| Credentials file | Every command that reads or writes it |
+|---|---|
+| missing | no stored login |
+| unreadable, not JSON, or not a JSON object | error naming the file: repair or remove it (removing logs out of every registry) |
+| no path (`HOME`, `XDG_CONFIG_HOME` and `JVC_CREDENTIALS` all unset) | error; a write authorised by `$JVC_TOKEN` or trusted publishing does not read the file |
 
 An expired token does not send you back through the whole flow: a `401` spends
 the stored refresh token, retries the request once, and asks for a fresh login
@@ -794,9 +827,15 @@ How a git deck resolves:
   4.1.1 is the normative rule.
 
 Mirrors are cached per user, keyed by URL, so several projects sharing a deck
-clone it once. The cache lives at `$JVC_CACHE`, else `$XDG_CACHE_HOME/jvc`, else
-`$HOME/.cache/jvc`. Git sources need `git` on `PATH` and an interpreter with
-the `exec` capability.
+clone it once. Each mirror is `<cache>/git/<repo>-<32 hex digits of the URL's
+SHA-256>` and records the URL it was cloned from (`jvc.url` in its config); a
+mirror whose recorded URL differs from the one asked for is deleted and cloned
+again. Mirrors under the older 12-digit names are no longer read and may be
+deleted. The cache lives at `$JVC_CACHE`, else `$XDG_CACHE_HOME/jvc`, else
+`$HOME/.cache/jvc`; with none of the three set, a git source is an error (a
+fixed directory under the system's temporary directory could be created first
+by another local user). Git sources need `git` on `PATH` and an interpreter
+with the `exec` capability.
 
 ## install and update
 
@@ -806,14 +845,32 @@ makes builds reproducible:
 - **`install` reproduces.** When `camcorder.lock` covers the manifest, its exact
   versions are installed with **no resolution**, so `git clone` + `jvc install`
   rebuilds the same tree however much has been published since. The one lookup
-  it makes is each locked registry deck's record, for the
-  [moved deck](#moved-decks) warning; a registry that does not answer adds
-  nothing and fails nothing. It resolves only when the lock is absent or stale, and says
-  which happened. A manifest that requires no decks prints `nothing to install`
+  it makes is each locked registry deck's record, before anything is fetched:
+  for the [moved deck](#moved-decks) warning, and to compare the lock with it
+  (below); a registry that does not answer adds nothing and fails nothing. It
+  resolves only when the lock is absent or stale, and says which happened. A manifest that requires no decks prints `nothing to install`
   (pointing at `--dev` when it has only `[dev-decks]`), still writes an empty
   lock, and removes from `vendor/` any deck it no longer requires.
 - **`update` advances.** It ignores the lock, re-resolves within the manifest's
   constraints, installs, and rewrites the lock, reporting what moved.
+
+**What the lock is trusted for.** A lock entry names a deck's version, where to
+fetch it and its pin, and a change to it arrives in a pull request like any
+other. When the registry answers, every locked registry deck must agree with
+its record:
+
+| Locked field | Must equal the record's |
+| --- | --- |
+| `version` | a version the record lists |
+| `kind`, `url` | that version's |
+| `checksum` (`tar.gz`) / `commit` (`git`) | that version's |
+
+A disagreement stops the install before anything is downloaded, naming the
+deck and the field; `jvc update <deck>` locks what the registry publishes. A
+lock entry with no `registry` is checked against the registry its scope maps
+to, unless it is a `git` entry, which comes from `[sources]` and has no record:
+its `commit` is its only pin. With the registry unreachable, the lock's pins
+(`checksum`, `commit`) are all that is checked.
 
 Never edit `camcorder.lock` by hand to change a version; run `update`.
 
@@ -889,8 +946,11 @@ repositories](#one-project-several-repositories)), not treated as stale.
 A deck the new set no longer contains is removed from `vendor/`, together with
 any command jvc linked for it in the project's bin directory.
 
-An unreadable lockfile is an error, not a silent re-resolve, so a corrupt
-file is never papered over.
+An unreadable or malformed lockfile is an error naming `camcorder.lock` and
+the problem, not a silent re-resolve, so a corrupt file is never papered over.
+What counts as malformed (a `lockfileVersion` other than 1, an entry without
+its pin, a version that is not SemVer, two names for one deck, ...) is listed
+in deck specification 11.1.
 
 ### update
 
@@ -1011,7 +1071,8 @@ writing the lock.
    at run time the interpreter enforces each source file's version and
    capability pragmas.
 4. **Conflict gate** - refuse if **any** deck in the resolved graph (a root or a
-   transitive dependency) matches `[conflicts]`.
+   transitive dependency) matches `[conflicts]`, prereleases included (deck
+   specification 5).
 5. **Fetch** each deck's artifact: a repository deck over http(s) from the URL
    the repository returned (a non-http URL, or a `tar.gz` record with no
    checksum, is refused), a git deck by archiving its pinned commit out of the
@@ -1225,7 +1286,9 @@ into an unrelated script but a link's target cannot.
 **Versions are tags**, as for git deck sources: the newest SemVer tag
 satisfying `--version` is installed, and the resolved commit is what is recorded.
 A repository with **no** version tags installs its default branch head
-instead; an explicit `--version` is then an error, not a silent branch install.
+instead; a `--version` other than a wildcard (`*`, `any`) is then an error, not
+a silent branch install. A `--version` of only whitespace is refused, as `add`
+refuses one.
 Two tags naming one version (`1.0.0` and `v1.0.0`) at different commits are
 refused, rather than letting tag order decide what runs.
 
@@ -1292,9 +1355,12 @@ jvc app install @mplx/grimoire --version "^1.0"
 ```
 
 The registry is consulted through the project's `[registries]` mapping when one
-is in scope, and the version it chooses is pinned exactly, rather than
-re-derived from the remote's tags: the registry's answer is the one that
-honoured the constraint and skipped anything yanked.
+is in scope. The version it chooses is installed at the **commit its record
+pins**, never at the tag (client specification 4.1): the registry's answer is
+the one that honoured the constraint and skipped anything yanked, and a tag
+moved since the record was made changes nothing. A record with no commit, or
+a commit the repository can no longer produce, is refused, as for a git deck.
+`app update` takes the same path.
 
 **The command takes the deck half of the name.** `@mplx/grimoire` installs as
 `grimoire` (as does a git URL whose `deck.toml` names a scoped deck), since
@@ -1343,6 +1409,14 @@ The command directory defaults to `bin` and is set with `[package] bin-dir`.
 The link is relative, so it survives the project being moved, and jvc refuses to
 overwrite anything in that directory it did not create, so a hand-written `bin/`
 script is safe.
+
+**A transitive dependency's command may not shadow one on `PATH`.** When a deck
+the manifest does not list in `[decks]` or `[dev-decks]` ships a command whose
+name a command on `PATH` already has (outside the project's own command
+directory), the install fails before any command is written or the lock is
+updated, as `app install` refuses such a name. A deck the manifest requires was
+asked for by name, so its command is written; requiring the deck directly is how
+to accept a refused command.
 
 `bin` **must point inside `src/`**: only `src/` is vendored, so a command
 outside it cannot be reached from a consuming project. A deck whose `bin` sits
@@ -1526,11 +1600,12 @@ finding.
 **Every lint and overlay run has a time limit.** A test waiting on something
 that never comes, such as a stand-in server's `httpd.accept` for a request the
 code under test failed before sending, would otherwise hang `jvc publish` with
-no output. Each run goes through coreutils `timeout` and is stopped after 600
-seconds, reported as a failed check that says so. `$JVC_GATE_TIMEOUT` sets
-another limit in seconds, and `0` removes it. `jvc install
---run-untrusted-tests` uses the same limit. Where no `timeout` is on `PATH` (a stock macOS), the runs are not
-bounded.
+no output. Each run leads a process group of its own; after 600 seconds the
+group is sent TERM, then KILL 10 seconds later, and the run is reported as a
+failed check that says so. No `timeout` command is needed. `$JVC_GATE_TIMEOUT`
+sets another limit, a whole number of seconds of at most 9 digits, and `0`
+removes it; any other value is an error naming the variable. `jvc install
+--run-untrusted-tests` uses the same limit.
 
 **An interpreter outside the deck's range is named before the gate runs.**
 When the gate's interpreter is below the `jennifer` floor in `[engines]`, jvc
@@ -1574,6 +1649,35 @@ to register it, host the tarball at your URL and run, on the repository's own ho
   deckadmin add '@jennifer/routeros' '0.1.0' 'https://…/routeros-0.1.0.tar.gz' '…' --checksum 'sha256:63b7…c16b'
 ```
 
+## Limits
+
+Everything jvc waits on or reads from elsewhere is bounded. A reached cap is an
+error of kind `"limit"`, a time limit one of kind `"timeout"`.
+
+| What | Limit |
+| --- | --- |
+| a git `clone`, `fetch` or `ls-remote` | 300 s wall clock, then the git process group is stopped (TERM, KILL 10 s later) |
+| any other git command | 60 s, likewise |
+| an HTTP transfer git makes | aborted below 1000 bytes/s for 30 s |
+| a registry, forge or CI-identity request | 120 s for the whole request (the HTTP client's 30 s idle limit applies per read) |
+| a tarball download | 600 s for the whole request; 64 MiB body |
+| a registry, forge or CI-identity reply body | 4 MiB |
+| a `git archive` of a deck (`src/`, `template/` and the manifest only) or an app (the whole tree) | 64 MiB tar |
+| version tags one git remote may carry | 4096 |
+| one deck record | 4096 versions; per version 256 `requires`, 32 capabilities, 16 `engines`; 256 characters per name, version, constraint or capability |
+| decks one resolution fetches | 256, the registry's own cap on a server-side resolution |
+| a manifest document (from a tag, an archive or the project) | nesting depth 32, 100,000 nodes |
+| `jvc login`, device flow | 15 min, or the code's lifetime if shorter, wall clock |
+
+git runs with `GIT_TERMINAL_PROMPT=0`, and ssh, unless `$GIT_SSH_COMMAND` or
+`$GIT_SSH` names another, as `ssh -o BatchMode=yes -o ConnectTimeout=30 -o
+ServerAliveInterval=15 -o ServerAliveCountMax=2`: nothing waits for a password.
+
+**Output is filtered.** Every line jvc prints to standard output has its
+control characters (C0 except line feed and tab, `DEL`, C1) replaced with `?`,
+since most of it quotes a registry's, a manifest's or git's text, and an
+escape sequence there could rewrite the terminal.
+
 ## Modules
 
 | File                | Role                                             |
@@ -1597,3 +1701,4 @@ to register it, host the tarball at your URL and run, on the repository's own ho
 | `src/pragma.j`      | reading version and capability pragmas, as the interpreter does |
 | `src/safepath.j`    | path-segment checks and `safepath.unpack` for archives |
 | `src/manifestcheck.j` | the manifest check `install`, `new` and `publish` share |
+| `src/deadline.j`    | wall-clock limits on child processes and HTTP requests |

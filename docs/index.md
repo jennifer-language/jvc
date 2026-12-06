@@ -61,6 +61,7 @@ app-jvc/
 │   ├── pragma.j    #   reading the version and capability pragmas
 │   ├── publish.j   #   the publish and pack paths
 │   ├── safepath.j  #   path-segment checks and safe archive unpacking
+│   ├── deadline.j  #   wall-clock limits on git runs and HTTP requests
 │   └── verify.j    #   the publish quality gate
 ├── completions/    # bash and fish
 ├── packaging/      # debian and archlinux

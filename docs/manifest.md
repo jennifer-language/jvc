@@ -212,7 +212,8 @@ The normative rules are [deck-spec.md](deck-spec.md) §14.1 and §14.2.
 - **TOML, YAML, or JSON.** All three are supported (`deck.toml`, `deck.yaml` /
   `deck.yml`, `deck.json`) via Jennifer's `toml`, `yaml`, and `json` libraries
   and describe the same document. `jvc init` writes `deck.toml`; YAML and JSON
-  are hand-authored alternatives.
+  are hand-authored alternatives. A document nests at most 32 levels and holds
+  at most 100,000 nodes; past either it is refused with kind `"limit"`.
 - **`[package]` is lenient.** Every `[package]` field, and the `urls` table, is
   also read from the top level when `[package]` does not set it, field by
   field.
@@ -269,6 +270,10 @@ comes from `--registry` / `$JVC_REGISTRY` / the default.
 "@acme/*" = "https://registry.internal.example"
 "*" = "https://registry.jennifer-lang.dev"
 ```
+
+The value is a registry base URL: `http://` or `https://`, a host, an optional
+port and an optional path, with no user information, query, fragment,
+whitespace or control character.
 
 The key is a **scope**, never a deck: a scope wildcard, or the bare `*`
 catch-all. Per-deck mapping is refused, because the guarantee jvc offers is
