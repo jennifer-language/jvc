@@ -12,6 +12,7 @@
 use testing;
 use lists;
 use strings;
+use time;
 
 # deckDir makes an empty deck skeleton and returns its path.
 func deckDir(label as string) {
@@ -714,32 +715,71 @@ func testTheTimeLimitIsReadFromTheEnvironment() {
     testing.assertEqual(timeoutSeconds(), 30);
     os.setEnv("JVC_GATE_TIMEOUT", "0");
     testing.assertEqual(timeoutSeconds(), 0);
-    # Not a whole number of seconds: the default, not no limit.
-    for (def bad in ["10m", "-5", "1.5", "9999999999"]) {
-        os.setEnv("JVC_GATE_TIMEOUT", $bad);
-        testing.assertEqual(timeoutSeconds(), DEFAULT_TIMEOUT_SECONDS);
-    }
+    os.setEnv("JVC_GATE_TIMEOUT", "000000030");
+    testing.assertEqual(timeoutSeconds(), 30);
     os.setEnv("JVC_GATE_TIMEOUT", $previous);
 }
 
-func testABoundedRunGoesThroughTimeout() {
-    def argv as list of string init ["env", "-i", "jennifer", "test", "x_test.j"];
-    testing.assertEqual(
-        strings.join(boundedArgv($argv, 600, "/usr/bin/timeout"), " "),
-        "/usr/bin/timeout -k 10 600 env -i jennifer test x_test.j");
-    # No limit, or nothing to enforce one with: the command as it was.
-    testing.assertEqual(boundedArgv($argv, 0, "/usr/bin/timeout"), $argv);
-    testing.assertEqual(boundedArgv($argv, 600, ""), $argv);
+# Not a whole number of seconds is an error naming the variable, at publish and
+# at install, not the default limit under another name.
+func testAMalformedGateTimeoutIsAnError() {
+    def previous as string init os.getEnv("JVC_GATE_TIMEOUT");
+    def dir as string init deckDir("badlimit");
+    writeModule($dir, "demo", goodModule(), goodOverlay());
+    for (def bad in ["10m", "-5", "1.5", "9999999999", " ", "3 0"]) {
+        os.setEnv("JVC_GATE_TIMEOUT", $bad);
+        testing.assertContains(timeoutProblem(), "$JVC_GATE_TIMEOUT is \"" + $bad + "\"");
+        testing.assertThrows("readTheLimit", "value");
+        def gate as Report init verify($dir);
+        testing.assertFalse($gate.ok);
+        testing.assertContains($gate.findings[0].detail, "whole number of seconds");
+        def installed as Finding init runOverlays($dir);
+        testing.assertFalse($installed.ok);
+        testing.assertContains($installed.detail, "JVC_GATE_TIMEOUT");
+    }
+    os.setEnv("JVC_GATE_TIMEOUT", $previous);
+    fs.removeAll($dir);
 }
 
-# 124 is always the limit; 137 only when the run lasted the whole limit, since a
-# KILL before then came from somewhere else.
-func testOnlyTheLimitCountsAsStopped() {
-    testing.assertTrue(stoppedByLimit(124, 3, 600));
-    testing.assertTrue(stoppedByLimit(137, 610, 600));
-    testing.assertFalse(stoppedByLimit(137, 5, 600));
-    testing.assertFalse(stoppedByLimit(1, 600, 600));
-    testing.assertFalse(stoppedByLimit(124, 3, 0));
+func readTheLimit() {
+    timeoutSeconds();
+}
+
+# The limit stops what the command started too, not only the command: a
+# background child holding the output pipe open would otherwise keep the wait
+# going after its parent was stopped.
+func testTheLimitStopsTheWholeProcessGroup() {
+    def started as int init time.unix(time.now());
+    def run as Bounded init runWithin(["sh", "-c", "sleep 60 & sleep 60; echo late"], 1);
+    def took as int init time.unix(time.now()) - $started;
+    testing.assertTrue($run.stopped);
+    testing.assertTrue($took < deadline.KILL_AFTER_SECONDS);
+    testing.assertFalse(strings.contains($run.result.stdout, "late"));
+    def quick as Bounded init runWithin(["sh", "-c", "echo done; exit 3"], 5);
+    testing.assertFalse($quick.stopped);
+    testing.assertEqual($quick.result.exitCode, 3);
+    testing.assertEqual(strings.trim($quick.result.stdout), "done");
+    def unbounded as Bounded init runWithin(["sh", "-c", "echo free"], 0);
+    testing.assertFalse($unbounded.stopped);
+    testing.assertEqual(strings.trim($unbounded.result.stdout), "free");
+}
+
+# onlyThePrograms makes a directory holding links to the named programs, found
+# on the current PATH, for a PATH that has those and nothing else.
+func onlyThePrograms(label as string, names as list of string) {
+    def bin as string init scratchRoot() + "/jvc_verify_path_" + $label;
+    fs.removeAll($bin);
+    fs.mkdirAll($bin);
+    for (def name in $names) {
+        for (def dir in strings.split(os.getEnv("PATH"), ":")) {
+            def candidate as string init path.join($dir, $name);
+            if (not ($dir == "") and fs.exists($candidate) and
+                not fs.exists(path.join($bin, $name))) {
+                fs.symlink($candidate, path.join($bin, $name));
+            }
+        }
+    }
+    return $bin;
 }
 
 # hangingOverlay waits for a request nobody sends, the way a stand-in server
@@ -762,10 +802,6 @@ func hangingOverlay() {
 # A hung overlay ends the run with a failure that says why, at publish and at
 # install, instead of hanging jvc with it.
 func testAHungOverlayIsStoppedAndSaysSo() {
-    if (timeoutCommand() == "") {
-        # No coreutils `timeout` here, so there is no limit to test.
-        return;
-    }
     def dir as string init deckDir("hung");
     writeModule($dir, "demo", goodModule(), hangingOverlay());
     def previous as string init os.getEnv("JVC_GATE_TIMEOUT");
@@ -779,6 +815,30 @@ func testAHungOverlayIsStoppedAndSaysSo() {
     testing.assertContains($gate.findings[1].detail, "src/demo_test.j did not finish within 2s");
     testing.assertContains($gate.findings[1].detail, "JVC_GATE_TIMEOUT");
     fs.removeAll($dir);
+}
+
+# With no coreutils `timeout` on PATH, as on a stock macOS, the limit still
+# holds: the gate enforces it itself.
+func testAHungOverlayIsStoppedWithoutCoreutilsTimeout() {
+    def dir as string init deckDir("hungmac");
+    writeModule($dir, "demo", goodModule(), hangingOverlay());
+    def programs as list of string init ["env", "sh"];
+    if (not path.isAbs(interpreter())) {
+        $programs[] = interpreter();
+    }
+    def bin as string init onlyThePrograms("mac", $programs);
+    testing.assertFalse(fs.exists(path.join($bin, "timeout")));
+    def previousPath as string init os.getEnv("PATH");
+    def previous as string init os.getEnv("JVC_GATE_TIMEOUT");
+    os.setEnv("PATH", $bin);
+    os.setEnv("JVC_GATE_TIMEOUT", "2");
+    def installed as Finding init runOverlays($dir);
+    os.setEnv("PATH", $previousPath);
+    os.setEnv("JVC_GATE_TIMEOUT", $previous);
+    testing.assertFalse($installed.ok);
+    testing.assertContains($installed.detail, "src/demo_test.j did not finish within 2s");
+    fs.removeAll($dir);
+    fs.removeAll($bin);
 }
 
 # Not necessarily SemVer: an interpreter built with a plain `go build`, as CI's

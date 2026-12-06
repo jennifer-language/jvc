@@ -11,6 +11,9 @@
 
 use testing;
 use fs;
+use net;
+use task;
+use time;
 
 # --- tag qualification ------------------------------------------------------
 
@@ -163,7 +166,72 @@ func testRemoteProblemAcceptsOrdinaryRemotes() {
 func testIsolatedGitForcesTheCLocale() {
     def joined as string init strings.join(fetchArgv("/c"), " ");
     testing.assertContains($joined, "-u LANGUAGE ");
-    testing.assertContains($joined, " LC_ALL=C git ");
+    testing.assertContains($joined, " LC_ALL=C ");
+}
+
+# Nothing git runs may wait for a person: no credential prompt, no ssh
+# question, and a transfer that slows to a trickle is aborted.
+func testIsolatedGitNeverPromptsOrCrawls() {
+    def joined as string init strings.join(fetchArgv("/c"), " ");
+    testing.assertContains($joined, " GIT_TERMINAL_PROMPT=0 ");
+    testing.assertContains($joined, "-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30");
+    if (os.getEnv("GIT_SSH_COMMAND") == "" and os.getEnv("GIT_SSH") == "") {
+        testing.assertContains(
+            $joined,
+            "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=30");
+    }
+}
+
+func testNetworkCommandsGetTheLongerLimit() {
+    testing.assertEqual(commandOf(cloneArgv("https://x/r.git", "/c")), "clone");
+    testing.assertEqual(commandOf(fetchArgv("/c")), "fetch");
+    testing.assertEqual(commandOf(lsRemoteTagArgv("/w", "origin", "1.0.0")), "ls-remote");
+    testing.assertEqual(commandOf(tagCommitsArgv("/c")), "for-each-ref");
+    testing.assertEqual(limitOf(cloneArgv("https://x/r.git", "/c")), NETWORK_SECONDS);
+    testing.assertEqual(limitOf(fetchArgv("/c")), NETWORK_SECONDS);
+    testing.assertEqual(limitOf(lsRemoteTagArgv("/w", "origin", "1.0.0")), NETWORK_SECONDS);
+    testing.assertEqual(limitOf(archiveArgv("/c", "abc", "/t")), LOCAL_SECONDS);
+    testing.assertEqual(limitOf(catFileArgv("/c")), LOCAL_SECONDS);
+}
+
+# stallingRemote accepts one connection and never answers, until the client
+# goes away.
+func stallingRemote(l as net.Listener) {
+    def c as net.Conn init net.accept($l);
+    while (true) {
+        def got as bytes init net.readBytes($c, 65536);
+        if (len($got) == 0) {
+            break;
+        }
+    }
+    net.close($c);
+    return true;
+}
+
+# A remote that accepts and then says nothing is stopped at the limit, with
+# its process group, and reported as kind "timeout" naming the command.
+func testAStalledCloneIsStoppedAtTheLimit() {
+    def l as net.Listener init net.listen("127.0.0.1:0");
+    def t as task of bool init spawn {
+        return stallingRemote($l);
+    };
+    def dir as string init fs.makeTempDir("", "jvc-stall");
+    def started as int init time.unixMilliseconds(time.now());
+    def kind as string init "";
+    def message as string init "";
+    try {
+        runFor(cloneArgv("http://" + net.address($l) + "/r.git", $dir + "/m"), 1);
+    } catch (err) {
+        $kind = $err.kind;
+        $message = $err.message;
+    }
+    def took as int init time.unixMilliseconds(time.now()) - $started;
+    fs.removeAll($dir);
+    testing.assertEqual($kind, "timeout");
+    testing.assertContains($message, "git clone did not finish within 1 s");
+    testing.assertTrue($took < 8000);
+    task.waitTimeout($t, 10000);
+    net.close($l);
 }
 
 # The same thing against a real git under a translated locale. Skipped where
@@ -364,6 +432,13 @@ func testCacheDirNameIsReadableAndUnique() {
     def b as string init cacheDirName("https://gitlab.com/acme/deck-routeros.git");
     testing.assertTrue(strings.startsWith($b, "deck-routeros-"));
     testing.assertFalse($a == $b);
+}
+
+# The key carries 128 bits of the URL's hash, not 48.
+func testCacheDirNameCarriesThirtyTwoHexDigits() {
+    def name as string init cacheDirName("https://x/r.git");
+    testing.assertTrue(strings.startsWith($name, "r-"));
+    testing.assertEqual(len($name), len("r-") + 32);
 }
 
 func testCacheDirNameIsStable() {

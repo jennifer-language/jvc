@@ -36,14 +36,14 @@
  *     any `warning` or `error` diagnostic blocks the release. This catches doc
  *     drift, such as an `@param` for a parameter that no longer exists.
  *
- * **Every run is bounded.** `os.run` has no timeout, and a test waiting on
- * something that never comes (an `httpd.accept` for a request the code under
- * test never sent, say, because the interpreter lacks a function it calls)
- * would otherwise hang `jvc publish` with it, silently. So each lint and
- * overlay run goes through coreutils `timeout` when one is on PATH, stopped
- * after `$JVC_GATE_TIMEOUT` seconds (`DEFAULT_TIMEOUT_SECONDS` when unset, no
- * limit at `0`) and reported as a failure that says so. Without `timeout` on
- * PATH (a stock macOS) the runs are unbounded, as before.
+ * **Every run is bounded.** A test waiting on something that never comes (an
+ * `httpd.accept` for a request the code under test never sent, say, because
+ * the interpreter lacks a function it calls) would otherwise hang `jvc
+ * publish` with it, silently. So each lint and overlay run is started in a
+ * process group of its own and, after `$JVC_GATE_TIMEOUT` seconds
+ * (`DEFAULT_TIMEOUT_SECONDS` when unset, no limit at `0`), the group is sent
+ * TERM, then KILL, and the run is reported as a failure that says so. A value
+ * of the variable that is not a whole number of seconds is an error.
  *
  * **`jennifer fmt` is not in the gate.** The gate asks whether a deck is
  * correct; formatting is not. Line width is a lint `info` finding, advisory
@@ -63,11 +63,10 @@ use path;
 use strings;
 use convert;
 use maps;
-use lists;
-use time;
 use encoding;
 import "docblock.j" as docblock;
 import "./pragma.j" as pragma;
+import "./deadline.j" as deadline;
 
 # The interpreter jvc shells out to for lint and test. Overridable for an
 # unusual install layout; resolved from PATH otherwise.
@@ -80,9 +79,9 @@ def const NO_TESTS as list of string init ["no test methods found", "no test fun
 
 /**
  * The environment variables an overlay's process inherits; every other one is
- * withheld. An overlay is code, and at install time
- * (`--run-untrusted-tests`) it is somebody else's code, so it is not handed what would let it act as whoever
- * ran jvc: a publish token (`$JVC_TOKEN`), a CI job's identity-token
+ * withheld. An overlay is code, and at install time (`--run-untrusted-tests`)
+ * it is somebody else's code, so it is not handed what would let it act as
+ * whoever ran jvc: a publish token (`$JVC_TOKEN`), a CI job's identity-token
  * coordinates, a forge or cloud credential (`GITHUB_TOKEN`, `CI_JOB_TOKEN`,
  * `AWS_*`, `NPM_TOKEN`, ...), an `SSH_AUTH_SOCK`, or `$JVC_CREDENTIALS`. The
  * interpreter can neither enumerate nor unset the environment, so this is an
@@ -118,13 +117,9 @@ export def const PASSED_ENV as list of string init [
  */
 export def const DEFAULT_TIMEOUT_SECONDS as int init 600;
 
-# How long `timeout` waits after its TERM before it sends KILL.
-def const KILL_AFTER_SECONDS as int init 10;
-
-# What `timeout` exits with when it stopped the command: 124 after TERM, 137
-# (128 + KILL) when the command ignored that.
-def const STOPPED_BY_TERM as int init 124;
-def const STOPPED_BY_KILL as int init 137;
+# The most digits `$JVC_GATE_TIMEOUT` may have: 999999999 seconds is over 31
+# years, and in milliseconds still well inside what `os.waitBytesTimeout` takes.
+def const TIMEOUT_DIGITS as int init 9;
 
 # The prefix of the throwaway home directory each isolated run gets.
 def const HOME_PREFIX as string init "jvc-overlay-home";
@@ -179,81 +174,47 @@ export func interpreter() {
 }
 
 /**
- * The time limit for one lint or overlay run, in seconds: `$JVC_GATE_TIMEOUT`
- * when it is a whole number, else `DEFAULT_TIMEOUT_SECONDS`. `0` means no
- * limit.
- * @return {int} the limit in seconds, 0 for none
+ * Say why `$JVC_GATE_TIMEOUT` cannot be used, or "" when it can: unset, or a
+ * whole number of seconds of at most `TIMEOUT_DIGITS` digits, spaces around it
+ * allowed. Anything else (`10m`, `-5`, `1.5`) is refused rather than read as
+ * the default, which would run a gate under a limit nobody chose.
+ * @return {string} the refusal, or ""
  */
-export func timeoutSeconds() {
-    def raw as string init strings.trim(os.getEnv("JVC_GATE_TIMEOUT"));
-    if ($raw == "" or len($raw) > 9) {
-        return DEFAULT_TIMEOUT_SECONDS;
+export func timeoutProblem() {
+    def given as string init os.getEnv("JVC_GATE_TIMEOUT");
+    def raw as string init strings.trim($given);
+    if ($raw == "" and $given == "") {
+        return "";
     }
+    def digits as bool init not ($raw == "") and len($raw) <= TIMEOUT_DIGITS;
     for (def ch in strings.chars($raw)) {
         if ($ch < "0" or $ch > "9") {
-            return DEFAULT_TIMEOUT_SECONDS;
+            $digits = false;
         }
+    }
+    if ($digits) {
+        return "";
+    }
+    return "$JVC_GATE_TIMEOUT is \"" + $given + "\": it takes a whole number of seconds " +
+        "(at most " + convert.toString(TIMEOUT_DIGITS) + " digits), 0 for no limit";
+}
+
+/**
+ * The time limit for one lint or overlay run, in seconds: `$JVC_GATE_TIMEOUT`,
+ * or `DEFAULT_TIMEOUT_SECONDS` when it is unset. `0` means no limit.
+ * @return {int} the limit in seconds, 0 for none
+ * @throws {Error} kind "value" when the variable is set to anything else (`timeoutProblem`)
+ */
+export func timeoutSeconds() {
+    def problem as string init timeoutProblem();
+    if (not ($problem == "")) {
+        throw Error{kind: "value", message: $problem, file: "", line: 0, col: 0};
+    }
+    def raw as string init strings.trim(os.getEnv("JVC_GATE_TIMEOUT"));
+    if ($raw == "") {
+        return DEFAULT_TIMEOUT_SECONDS;
     }
     return convert.toInt($raw);
-}
-
-/**
- * Find coreutils `timeout` on `$PATH`.
- * @return {string} its path, or "" when PATH has none
- */
-export func timeoutCommand() {
-    for (def dir in strings.split(os.getEnv("PATH"), ":")) {
-        if ($dir == "") {
-            continue;
-        }
-        def candidate as string init path.join($dir, "timeout");
-        if (fs.exists($candidate) and not fs.isDir($candidate)) {
-            return $candidate;
-        }
-    }
-    return "";
-}
-
-/**
- * Wrap a command so `timeout` stops it after `seconds`: TERM first, KILL
- * `KILL_AFTER_SECONDS` later if it is still running. Unchanged when `seconds`
- * is 0 or there is no `command`. Pure.
- * @param argv {list of string} the command and its arguments
- * @param seconds {int} the limit, 0 for none
- * @param command {string} the `timeout` executable, "" when there is none
- * @return {list of string} the bounded argv
- */
-export func boundedArgv(argv as list of string, seconds as int, command as string) {
-    if ($seconds <= 0 or $command == "") {
-        return $argv;
-    }
-    def out as list of string init [
-        $command,
-        "-k",
-        convert.toString(KILL_AFTER_SECONDS),
-        convert.toString($seconds)
-    ];
-    return lists.concat($out, $argv);
-}
-
-/**
- * Report whether a bounded run ended because `timeout` stopped it. 124 is
- * `timeout`'s own answer; 137 is a KILL, which is only `timeout`'s doing when
- * the run lasted the whole limit (otherwise something else killed it, the
- * kernel's out-of-memory killer, say). Pure.
- * @param exitCode {int} the run's exit code
- * @param elapsed {int} how long the run took, in seconds
- * @param seconds {int} the limit it ran under, 0 for none
- * @return {bool} true when the limit ended the run
- */
-export func stoppedByLimit(exitCode as int, elapsed as int, seconds as int) {
-    if ($seconds <= 0) {
-        return false;
-    }
-    if ($exitCode == STOPPED_BY_TERM) {
-        return true;
-    }
-    return $exitCode == STOPPED_BY_KILL and $elapsed >= $seconds;
 }
 
 # Bounded is one run under the gate's time limit: its result, and whether the
@@ -263,18 +224,26 @@ def struct Bounded {
     stopped as bool
 };
 
-# runBounded runs a command under the time limit (`boundedArgv`). Throws as
-# `os.run` does.
+/**
+ * Run a command to completion within `seconds` (none at 0), as `runText` does.
+ * The command leads a process group of its own, so what it started goes with
+ * it: past the limit the group is sent TERM and, `deadline.KILL_AFTER_SECONDS` later if
+ * any of it is still running, KILL. Needs no `timeout` command, so a host
+ * without coreutils (a stock macOS) is bounded too.
+ * @param argv {list of string} the command and its arguments
+ * @param seconds {int} the limit, 0 for none
+ * @return {Bounded} the result, and whether the limit ended the run
+ * @throws {Error} as `os.spawnWith` does for a command that cannot be started
+ */
+export func runWithin(argv as list of string, seconds as int) {
+    def run as deadline.Run init deadline.runBytesWithin($argv, $seconds);
+    return Bounded{result: resultText($run.result), stopped: $run.stopped};
+}
+
+# runBounded runs a command under the gate's time limit (`runWithin`). Throws
+# as `os.spawnWith` does, and for a `$JVC_GATE_TIMEOUT` that is not a number.
 func runBounded(argv as list of string) {
-    def seconds as int init timeoutSeconds();
-    def command as string init timeoutCommand();
-    if ($command == "") {
-        $seconds = 0;
-    }
-    def started as int init time.unix(time.now());
-    def r as os.Result init runText(boundedArgv($argv, $seconds, $command));
-    def elapsed as int init time.unix(time.now()) - $started;
-    return Bounded{result: $r, stopped: stoppedByLimit($r.exitCode, $elapsed, $seconds)};
+    return runWithin($argv, timeoutSeconds());
 }
 
 # stoppedText is the failure for a run the limit ended, naming what ran.
@@ -293,12 +262,15 @@ func stoppedText(what as string) {
  *     or "" when it cannot be started or answers with something else
  */
 export func interpreterVersion() {
+    # Outside the try: a `$JVC_GATE_TIMEOUT` that is not a number is the
+    # caller's error to report, not an interpreter that cannot be started.
+    def seconds as int init timeoutSeconds();
     def run as Bounded init Bounded{
         result: os.Result{exitCode: 0, stdout: "", stderr: ""},
         stopped: false
     };
     try {
-        $run = runBounded([interpreter(), "version"]);
+        $run = runWithin([interpreter(), "version"], $seconds);
     } catch (err) {
         return "";
     }
@@ -562,7 +534,12 @@ export func runIsolatedIn(argv as list of string, cwd as string, vendor as strin
 # that the gate would misreport as a failure to start the interpreter.
 # Throws as `os.run` does for a command that cannot be started.
 func runText(argv as list of string) {
-    def r as os.BytesResult init os.runBytes($argv);
+    return resultText(os.runBytes($argv));
+}
+
+# resultText is a captured run's result as text (`displayText`), with the
+# marker `os.run` appends to a stream its cap cut.
+func resultText(r as os.BytesResult) {
     def out as string init displayText($r.stdout);
     def err as string init displayText($r.stderr);
     if ($r.truncated) {
@@ -603,24 +580,23 @@ func lineText(line as bytes) {
     return "";
 }
 
-# runIsolatedBounded is `runIsolatedIn` under the gate's time limit: `timeout`
-# goes outside `env -i`, so it keeps the PATH it was found on, and the command
-# it stops is the interpreter itself (`env` and `sh` both exec it).
+# runIsolatedBounded is `runIsolatedIn` under the gate's time limit. `env` and
+# `sh` both exec the interpreter, so the process group the limit stops is the
+# interpreter and whatever it started.
 func runIsolatedBounded(argv as list of string, cwd as string, vendor as string) {
     def home as string init fs.makeTempDir("", HOME_PREFIX);
     defer fs.removeAll($home);
     return runBounded(isolatedArgvIn($argv, $home, $cwd, $vendor));
 }
 
-# runFailure reports `env`, the `sh` that changes directory, or the `timeout`
-# that bounds the run failing to start the interpreter (exit 126 or 127 with an
-# `env:`, `sh:` or `timeout:` message), so a wrong
+# runFailure reports `env` or the `sh` that changes directory failing to start
+# the interpreter (exit 126 or 127 with an `env:` or `sh:` message), so a wrong
 # `$JVC_JENNIFER` reads as that rather than as a failed test; "" otherwise. A
-# throw from `os.run` (no `env`, no temporary directory) is caught by the
-# callers.
+# throw from starting the run (no `env`, no temporary directory) is caught by
+# the callers.
 func runFailure(r as os.Result) {
     def starter as bool init strings.startsWith($r.stderr, "env:") or
-        strings.startsWith($r.stderr, "sh:") or strings.startsWith($r.stderr, "timeout:");
+        strings.startsWith($r.stderr, "sh:");
     if (($r.exitCode == 126 or $r.exitCode == 127) and $starter) {
         return cannotRun(strings.trim($r.stderr));
     }
@@ -931,6 +907,10 @@ export func runOverlays(dir as string) {
  * @return {Finding} the outcome, named "tests"
  */
 export func runOverlaysWith(dir as string, vendor as string) {
+    def unusable as string init timeoutProblem();
+    if (not ($unusable == "")) {
+        return Finding{check: "tests", ok: false, detail: $unusable};
+    }
     def root as string init absolute($dir);
     def tree as string init $vendor;
     if (not ($tree == "")) {
@@ -988,6 +968,10 @@ export func runOverlaysWith(dir as string, vendor as string) {
  * @return {Report} the verdict and each check's finding
  */
 export func verify(dir as string) {
+    def unusable as string init timeoutProblem();
+    if (not ($unusable == "")) {
+        return Report{ok: false, findings: [Finding{check: "gate", ok: false, detail: $unusable}]};
+    }
     def findings as list of Finding init [lintCheck($dir), overlayCheck($dir), docblockCheck($dir)];
     def ok as bool init true;
     for (def f in $findings) {

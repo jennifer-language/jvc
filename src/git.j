@@ -10,7 +10,7 @@
  *
  * The module is split so it stays testable without a network: the command
  * *builders* (`cloneArgv` / `fetchArgv` / ...) are pure functions returning an
- * argv, and only `run`, `availableAt` and `readBlobs` reach `os.run`. Every
+ * argv, and only `run`, `availableAt` and `readBlobs` start a process. Every
  * call is explicit about its repository directory, so no process-wide working
  * directory is involved.
  *
@@ -34,6 +34,15 @@
  * `http`, `ssh`, `git` and `file` stops a `<scheme>://` URL from reaching a
  * `git-remote-<scheme>` helper that happens to be on PATH.
  *
+ * **Nothing waits for a person or for ever.** The prefix sets
+ * `GIT_TERMINAL_PROMPT=0`, aborts an HTTP transfer slower than 1000 bytes/s for
+ * 30 s (`http.lowSpeedLimit` / `http.lowSpeedTime`), and, unless the
+ * environment names its own (`GIT_SSH_COMMAND`, `GIT_SSH`), runs ssh with
+ * `BatchMode=yes`, a 30 s connect timeout and keep-alives. Every command runs
+ * in a process group of its own under a wall-clock limit (`NETWORK_SECONDS`
+ * for `clone`, `fetch` and `ls-remote`, `LOCAL_SECONDS` for the rest); past
+ * it the group is stopped and the call throws kind "timeout".
+ *
  * Needs the `exec` capability, so this is a **default `jennifer` binary only**
  * path; a `tar.gz` deck from the registry never reaches it.
  * @module git
@@ -45,6 +54,7 @@
 
 use os;
 use io;
+use fs;
 use strings;
 use lists;
 use hash;
@@ -52,9 +62,28 @@ use encoding;
 use convert;
 use binary;
 import "semver.j" as semver;
+import "./deadline.j" as deadline;
 
-# The git executable. Resolved from PATH by os.run.
+# The git executable. Resolved from PATH.
 def const GIT as string init "git";
+
+/** The wall-clock limit for a git command that talks to a remote, in seconds. */
+export def const NETWORK_SECONDS as int init 300;
+
+/** The wall-clock limit for a git command on a local repository, in seconds. */
+export def const LOCAL_SECONDS as int init 60;
+
+# The git commands that reach a remote, and so get NETWORK_SECONDS.
+def const NETWORK_COMMANDS as list of string init ["clone", "fetch", "ls-remote"];
+
+# The ssh git runs when the environment names none: never prompts, gives up on
+# a host that does not answer within 30 s or goes silent for 30 s.
+def const BATCH_SSH as string init "ssh -o BatchMode=yes -o ConnectTimeout=30 " +
+    "-o ServerAliveInterval=15 -o ServerAliveCountMax=2";
+
+# What `sh` runs to give a command a file as its standard input: `$0` is the
+# file, the rest the command. `os.spawnWith` has no stdin of its own.
+def const STDIN_SCRIPT as string init 'exec "$@" < "$0"';
 
 # The environment variables that relocate a repository or its object store,
 # from `git rev-parse --local-env-vars` minus the config ones (a proxy or an
@@ -85,7 +114,8 @@ def const RELOCATING as list of string init [
 def const ALLOWED_PROTOCOLS as list of string init ["https", "http", "ssh", "git", "file"];
 
 # isolatedGit is the argv prefix for a git that sees none of RELOCATING, speaks
-# the C locale, and reaches only ALLOWED_PROTOCOLS. `--no-replace-objects`
+# the C locale, reaches only ALLOWED_PROTOCOLS, and never prompts or stalls on
+# a slow transfer (see the module docs). `--no-replace-objects`
 # keeps a `refs/replace/` entry from swapping the object a pinned commit id
 # names. The locale is forced because callers match git's English messages;
 # `LANGUAGE` is removed as well, since gettext consults it ahead of `LC_ALL`
@@ -99,8 +129,16 @@ func isolatedGit() {
     $argv[] = "-u";
     $argv[] = "LANGUAGE";
     $argv[] = "LC_ALL=C";
+    $argv[] = "GIT_TERMINAL_PROMPT=0";
+    if (os.getEnv("GIT_SSH_COMMAND") == "" and os.getEnv("GIT_SSH") == "") {
+        $argv[] = "GIT_SSH_COMMAND=" + BATCH_SSH;
+    }
     $argv[] = GIT;
     $argv[] = "--no-replace-objects";
+    $argv[] = "-c";
+    $argv[] = "http.lowSpeedLimit=1000";
+    $argv[] = "-c";
+    $argv[] = "http.lowSpeedTime=30";
     $argv[] = "-c";
     $argv[] = "protocol.allow=never";
     for (def proto in ALLOWED_PROTOCOLS) {
@@ -161,15 +199,84 @@ func availableAt(exe as string) {
 
 /**
  * Run a git argv and capture its outcome. A non-zero exit is a `Result` with
- * `ok = false`, not a throw, so callers can turn it into their own error.
+ * `ok = false`, not a throw, so callers can turn it into their own error. The
+ * run is bounded by `limitOf`.
  * @param argv {list of string} the full argv (a builder's output, or one
  *     starting with `git`)
  * @return {Result} the outcome
+ * @throws {Error} kind "timeout" when git did not finish within the limit
  */
 export func run(argv as list of string) {
-    def r as os.BytesResult;
+    return runFor($argv, limitOf($argv));
+}
+
+/**
+ * The git command an argv runs: the first word after the git executable that
+ * is not an option (or an option's value, for `-c` and `-C`).
+ * @param argv {list of string} the full argv
+ * @return {string} the command, e.g. "fetch", or "" when there is none
+ */
+export func commandOf(argv as list of string) {
+    def at as int init lists.indexOf($argv, GIT);
+    if ($at < 0) {
+        return "";
+    }
+    def i as int init $at + 1;
+    while ($i < len($argv)) {
+        def word as string init $argv[$i];
+        if ($word == "-c" or $word == "-C") {
+            $i = $i + 2;
+            continue;
+        }
+        if (strings.startsWith($word, "-")) {
+            $i = $i + 1;
+            continue;
+        }
+        return $word;
+    }
+    return "";
+}
+
+/**
+ * The wall-clock limit for an argv: `NETWORK_SECONDS` for a command that
+ * reaches a remote (`clone`, `fetch`, `ls-remote`), else `LOCAL_SECONDS`.
+ * @param argv {list of string} the full argv
+ * @return {int} the limit in seconds
+ */
+export func limitOf(argv as list of string) {
+    if (lists.contains(NETWORK_COMMANDS, commandOf($argv))) {
+        return NETWORK_SECONDS;
+    }
+    return LOCAL_SECONDS;
+}
+
+# stoppedError is the error for a git run the limit ended.
+func stoppedError(argv as list of string, seconds as int) {
+    def what as string init commandOf($argv);
+    if ($what == "") {
+        $what = $argv[0];
+    }
+    return Error{
+        kind: "timeout",
+        message: "git " + $what + " did not finish within " + convert.toString($seconds) +
+            " s and was stopped",
+        file: "",
+        line: 0,
+        col: 0
+    };
+}
+
+/**
+ * `run` with an explicit limit, in seconds (none at 0).
+ * @param argv {list of string} the full argv
+ * @param seconds {int} the limit
+ * @return {Result} the outcome
+ * @throws {Error} kind "timeout" when git did not finish within the limit
+ */
+export func runFor(argv as list of string, seconds as int) {
+    def done as deadline.Run;
     try {
-        $r = os.runBytes($argv);
+        $done = deadline.runBytesWithin($argv, $seconds);
     } catch (err) {
         # A missing executable throws rather than exiting non-zero; the
         # contract here is a Result either way.
@@ -180,6 +287,10 @@ export func run(argv as list of string) {
             warning: ""
         };
     }
+    if ($done.stopped) {
+        throw stoppedError($argv, $seconds);
+    }
+    def r as os.BytesResult init $done.result;
     # Captured as bytes: git did run, so output that is not UTF-8 is an answer
     # to report, not a failure to start it.
     def stderr as string init textOrEmpty($r.stderr);
@@ -394,6 +505,28 @@ export func fetchArgv(dir as string) {
 }
 
 /**
+ * Build the argv that prints every value of one config key of a mirror, one
+ * per line (git exits 1 when the key is unset).
+ * @param dir {string} the bare mirror (the git directory itself)
+ * @param key {string} the config key, e.g. "jvc.url"
+ * @return {list of string} the git argv
+ */
+export func configGetArgv(dir as string, key as string) {
+    return withArgs(mirrorGit($dir), ["config", "--get-all", $key]);
+}
+
+/**
+ * Build the argv that sets one config key of a mirror, replacing any value.
+ * @param dir {string} the bare mirror (the git directory itself)
+ * @param key {string} the config key, e.g. "jvc.url"
+ * @param value {string} the value
+ * @return {list of string} the git argv
+ */
+export func configSetArgv(dir as string, key as string, value as string) {
+    return withArgs(mirrorGit($dir), ["config", "--replace-all", $key, $value]);
+}
+
+/**
  * Build the argv that lists every tag in a mirror with the commit it names, in
  * one process: see `parseTagCommits`.
  * @param dir {string} the cache directory
@@ -582,15 +715,37 @@ export func readBlobs(dir as string, specs as list of string) {
         }
         $lines[] = $spec;
     }
-    def argv as list of string init catFileArgv($dir);
+    return readBlobsFor($dir, $lines, LOCAL_SECONDS);
+}
+
+# readBlobsFor is readBlobs's run, with its limit in seconds. The object names
+# reach `cat-file` through a temporary file, since a bounded child has no
+# stdin to write to. Throws kind "timeout" past the limit.
+func readBlobsFor(dir as string, specs as list of string, seconds as int) {
+    def input as string init "";
+    try {
+        $input = fs.makeTempFile("", "jvc-blobs");
+        fs.writeString($input, strings.join($specs, "\n") + "\n");
+    } catch (err) {
+        removeQuietly($input);
+        return blobsFailed("cannot stage the object names: " + $err.message);
+    }
+    defer removeQuietly($input);
+    def argv as list of string init lists.concat(
+        ["sh", "-c", STDIN_SCRIPT, $input],
+        catFileArgv($dir));
     # Bytes, not text: a tree or a binary blob at a manifest path arrives as
     # raw object content, which parseBlobs classifies instead of rejecting.
-    def r as os.BytesResult;
+    def done as deadline.Run;
     try {
-        $r = os.runBytes($argv, strings.join($lines, "\n") + "\n");
+        $done = deadline.runBytesWithin($argv, $seconds);
     } catch (err) {
         return blobsFailed("cannot run " + $argv[0] + ": " + $err.message);
     }
+    if ($done.stopped) {
+        throw stoppedError($argv, $seconds);
+    }
+    def r as os.BytesResult init $done.result;
     if (not ($r.exitCode == 0)) {
         def reason as string init strings.trim(textOrEmpty($r.stderr));
         if ($reason == "") {
@@ -602,6 +757,18 @@ export func readBlobs(dir as string, specs as list of string) {
         return blobsFailed("git cat-file printed more than 16 MiB");
     }
     return parseBlobs($r.stdout, $specs);
+}
+
+# removeQuietly removes a file, ignoring failure: it is only ever cleanup.
+func removeQuietly(target as string) {
+    if ($target == "") {
+        return;
+    }
+    try {
+        fs.remove($target);
+    } catch (err) {
+        return;
+    }
 }
 
 # textOrEmpty decodes captured bytes as UTF-8, or gives "" for bytes that are
@@ -707,6 +874,64 @@ export func archiveArgv(dir as string, ref as string, outFile as string) {
     return withArgs(mirrorGit($dir), ["archive", "--format=tar", "--output=" + $outFile, $ref]);
 }
 
+/**
+ * `archiveArgv` restricted to some top-level paths of the tree. Every path
+ * must exist at the ref (git refuses a pathspec that matches nothing; see
+ * `topLevelArgv`), and the list must not be empty, or the whole tree is
+ * archived.
+ * @param dir {string} the bare mirror (the git directory itself)
+ * @param ref {string} the tag, branch, or commit
+ * @param outFile {string} the tar file to write
+ * @param paths {list of string} the paths to archive
+ * @return {list of string} the git argv
+ */
+export func archivePathsArgv(
+    dir as string,
+    ref as string,
+    outFile as string,
+    paths as list of string) {
+    return withArgs(
+        mirrorGit($dir),
+        lists.concat(["archive", "--format=tar", "--output=" + $outFile, $ref, "--"], $paths));
+}
+
+/**
+ * Build the argv that lists the names at the top level of a ref's tree, one
+ * per line.
+ * @param dir {string} the bare mirror (the git directory itself)
+ * @param ref {string} the tag, branch, or commit
+ * @return {list of string} the git argv
+ */
+export func topLevelArgv(dir as string, ref as string) {
+    return withArgs(mirrorGit($dir), ["ls-tree", "--name-only", $ref]);
+}
+
+/** The largest tar file `git archive` may write for jvc to read: 64 MiB, the HTTP download cap. */
+export def const MAX_ARCHIVE_BYTES as int init 67108864;
+
+/**
+ * Read a tar file `git archive` wrote, refusing one past `MAX_ARCHIVE_BYTES`
+ * before reading it.
+ * @param file {string} the tar file
+ * @param what {string} what it holds, for the message (`@acme/beta 1.0.0`)
+ * @return {bytes} its contents
+ * @throws {Error} kind "limit" past the cap
+ */
+export func readArchive(file as string, what as string) {
+    def size as int init fs.stat($file).size;
+    if ($size > MAX_ARCHIVE_BYTES) {
+        throw Error{
+            kind: "limit",
+            message: "the git archive of " + $what + " is " + convert.toString($size) +
+                " bytes, more than the " + convert.toString(MAX_ARCHIVE_BYTES) + " allowed",
+            file: "",
+            line: 0,
+            col: 0
+        };
+    }
+    return fs.readBytes($file);
+}
+
 # --- tag handling (pure) ----------------------------------------------------
 
 /**
@@ -748,8 +973,9 @@ export func versionOfTag(tag as string) {
 
 /**
  * Build the local cache directory name for a git URL: the repository's last path
- * segment (readable at a glance) plus a short hash of the whole URL (so two
- * remotes with the same repository name never collide).
+ * segment (readable at a glance) plus the first 128 bits of the URL's SHA-256,
+ * as 32 hex digits. The name is only a key: `gitsource.ensureMirror` still
+ * checks that the mirror found under it was cloned from this exact URL.
  * @param url {string} the remote git URL
  * @return {string} the directory name
  */
@@ -757,7 +983,7 @@ export func cacheDirName(url as string) {
     def digest as string init encoding.toText(
         "hex",
         hash.compute("sha256", encoding.encode("utf-8", $url)));
-    def short as string init $digest[..12];
+    def short as string init $digest[..32];
     # The last non-empty "/"-separated segment.
     def base as string init "";
     for (def seg in strings.split($url, "/")) {
