@@ -84,8 +84,8 @@ jennifer = ">=0.25.0"
 "@jennifer/routeros" = "https://github.com/jennifer-language/deck-routeros.git"
 ```
 
-The same data is expressible as `deck.json`, where the package fields may sit at
-the top level or under a `package` object:
+The same data is expressible as `deck.json`, with the package fields under a
+`package` object:
 
 ```json
 {
@@ -214,9 +214,11 @@ The normative rules are [deck-spec.md](deck-spec.md) §14.1 and §14.2.
   and describe the same document. `jvc init` writes `deck.toml`; YAML and JSON
   are hand-authored alternatives. A document nests at most 32 levels and holds
   at most 100,000 nodes; past either it is refused with kind `"limit"`.
-- **`[package]` is lenient.** Every `[package]` field, and the `urls` table, is
-  also read from the top level when `[package]` does not set it, field by
-  field.
+- **Package fields live in `[package]` only.** A `[package]` field (`name`,
+  `version`, `description`, `license`, `urls`, `authors`, `keywords`,
+  `capabilities`, `bin`, `bin-dir`) at the top level of the document is
+  refused with kind `"manifest"` naming the field, in all three formats, as
+  the registry refuses it.
 - **Deck names are case-insensitive.** Keys in `[decks]`, `[dev-decks]`,
   `[conflicts]`, `[sources]` and `[registries]` are folded to lowercase when
   the manifest is read, and two keys in one table that fold to the same name

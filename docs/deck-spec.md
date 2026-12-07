@@ -127,19 +127,17 @@ Other roles **MAY** be present and are preserved. The `deck` role is mandatory
 for a publishable deck; the parser accepts its absence (empty map), but a
 publishing tool **SHOULD** require it.
 
-**Lenient top-level fallback.** The canonical home for these fields is
-`[package]` (as in the complete example, §15). As a shorthand, every
-`[package]` field (`name`, `version`, `description`, `license`, `authors`,
-`keywords`, `capabilities`, `bin`, `bin-dir`) and the `urls` table **MAY** also
-appear at the document's **top level** (outside `[package]`); a tool reads
-`[package].<field>` first, then the top-level `<field>`, field by field. The two
-forms are equivalent:
+**No top-level package fields.** Every `[package]` field (`name`, `version`,
+`description`, `license`, `urls`, `authors`, `keywords`, `capabilities`, `bin`,
+`bin-dir`) is read from `[package]` only. A document that holds one at its top
+level (outside `[package]`) **MUST** be refused, naming the field; a registry
+refuses it too, since a reader that took it from either place could read
+another deck than the one recorded:
 
 ```toml
-name = "myapp"
+name = "myapp"          # refused: `name` belongs in [package]
+[package]
 version = "0.1.0"
-[engines]
-jennifer = ">=0.25.0"
 ```
 
 ### 4.2 The `capabilities` array
@@ -780,9 +778,10 @@ a single dependency can move without disturbing the rest of the graph.
   value, an unquoted `1.10` read as a number) or an array or table where a
   string belongs (an array for `bin`, §14.1); on a document that is not a
   table or mapping (a YAML scalar, a JSON array; an empty document is an empty
-  manifest); or on two keys in one deck-name table, in `[registries]`, or in
-  `[engines]` that fold to the same name (§5, §6.2). `[engines]` keys keep
-  their spelling, but are compared case-insensitively.
+  manifest); on a `[package]` field at the top level (§4); or on two keys in
+  one deck-name table, in `[registries]`, or in `[engines]` that fold to the
+  same name (§5, §6.2). `[engines]` keys keep their spelling, but are compared
+  case-insensitively.
 - A tool that **publishes** a deck **SHOULD** additionally enforce: a non-empty
   `name` matching §7 and a valid SemVer `version`. jvc refuses an invalid or
   unscoped name, an unscoped dependency, an invalid version, a missing

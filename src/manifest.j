@@ -327,25 +327,20 @@ export func detectFormat(path as string) {
 
 # --- TOML decoding ----------------------------------------------------------
 
-# tomlPkgStr reads a package string field, accepting it either under the
-# [package] table or at the top level (a lenient minimal form).
+# tomlPkgStr reads a package string field from [package], "" when absent.
 func tomlPkgStr(doc as toml.Value, field as string) {
-    for (def ptr in ["/package/" + $field, "/" + $field]) {
-        if (toml.has($doc, $ptr)) {
-            expectType(toml.typeOf($doc, $ptr), "string", fieldWhere($ptr));
-            return toml.asString($doc, $ptr);
-        }
+    def ptr as string init "/package/" + $field;
+    if (not toml.has($doc, $ptr)) {
+        return "";
     }
-    return "";
+    expectType(toml.typeOf($doc, $ptr), "string", fieldWhere($ptr));
+    return toml.asString($doc, $ptr);
 }
 
-# tomlStrList reads a string array field from [package] or the top level.
+# tomlStrList reads a string list field from [package].
 func tomlStrList(doc as toml.Value, field as string) {
     def out as list of string init [];
     def ptr as string init "/package/" + $field;
-    if (not toml.has($doc, $ptr)) {
-        $ptr = "/" + $field;
-    }
     if (toml.has($doc, $ptr)) {
         expectType(toml.typeOf($doc, $ptr), "list", fieldWhere($ptr));
         for (def i as int init 0; $i < toml.length($doc, $ptr); $i = $i + 1) {
@@ -357,14 +352,10 @@ func tomlStrList(doc as toml.Value, field as string) {
     return $out;
 }
 
-# tomlUrls reads the urls table (name -> url) from [package.urls] or a top-level
-# [urls] table into a map.
+# tomlUrls reads the [package.urls] table (name -> url) into a map.
 func tomlUrls(doc as toml.Value) {
     def out as map of string to string init {};
     def ptr as string init "/package/urls";
-    if (not toml.has($doc, $ptr)) {
-        $ptr = "/urls";
-    }
     if (toml.has($doc, $ptr)) {
         expectType(toml.typeOf($doc, $ptr), "map", fieldWhere($ptr));
         for (def key in toml.keys($doc, $ptr)) {
@@ -421,6 +412,35 @@ func expectEntry(actual as string, header as string, key as string) {
         "whose header is above it, so move it above the " + $header + " line");
 }
 
+# The keys the top level of a manifest may not hold: everything `[package]`
+# reads. The registry reads them from `[package]` only and refuses a manifest
+# with one at the top level (server specification 7.0); a reader that took them
+# from either place could read another deck than the one recorded.
+def const TOP_LEVEL_REFUSED as list of string init [
+    "name",
+    "version",
+    "description",
+    "license",
+    "urls",
+    "authors",
+    "keywords",
+    "capabilities",
+    "bin",
+    "bin-dir"
+];
+
+# expectNoTopLevel raises a manifest error naming the first [package] field
+# among a document's top-level keys.
+func expectNoTopLevel(keys as list of string) {
+    for (def field in TOP_LEVEL_REFUSED) {
+        if (lists.contains($keys, $field)) {
+            raise("`" + $field + "` is at the top level of the manifest; name, version, " +
+                "description, license, urls, authors, keywords, capabilities, bin and " +
+                "bin-dir belong in [package]");
+        }
+    }
+}
+
 # decodeToml decodes TOML text under the manifest caps, reporting a syntax
 # error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeToml(text as string) {
@@ -436,6 +456,9 @@ func decodeToml(text as string) {
 func parseToml(text as string) {
     def doc as toml.Value init decodeToml($text);
     expectDocument(toml.typeOf($doc, ""));
+    if (toml.typeOf($doc, "") == "map") {
+        expectNoTopLevel(toml.keys($doc, ""));
+    }
     def pkg as Package init Package{
         name: tomlPkgStr($doc, "name"),
         version: tomlPkgStr($doc, "version"),
@@ -461,24 +484,20 @@ func parseToml(text as string) {
 
 # --- YAML decoding ----------------------------------------------------------
 
-# yamlPkgStr reads a package string field from `package:` or the top level.
+# yamlPkgStr reads a package string field from `package:`, "" when absent.
 func yamlPkgStr(doc as yaml.Value, field as string) {
-    for (def ptr in ["/package/" + $field, "/" + $field]) {
-        if (yaml.has($doc, $ptr)) {
-            expectType(yaml.typeOf($doc, $ptr), "string", fieldWhere($ptr));
-            return yaml.asString($doc, $ptr);
-        }
+    def ptr as string init "/package/" + $field;
+    if (not yaml.has($doc, $ptr)) {
+        return "";
     }
-    return "";
+    expectType(yaml.typeOf($doc, $ptr), "string", fieldWhere($ptr));
+    return yaml.asString($doc, $ptr);
 }
 
-# yamlStrList reads a string sequence field from `package:` or the top level.
+# yamlStrList reads a string list field from `package:`.
 func yamlStrList(doc as yaml.Value, field as string) {
     def out as list of string init [];
     def ptr as string init "/package/" + $field;
-    if (not yaml.has($doc, $ptr)) {
-        $ptr = "/" + $field;
-    }
     if (yaml.has($doc, $ptr)) {
         expectType(yaml.typeOf($doc, $ptr), "list", fieldWhere($ptr));
         for (def i as int init 0; $i < yaml.length($doc, $ptr); $i = $i + 1) {
@@ -490,13 +509,10 @@ func yamlStrList(doc as yaml.Value, field as string) {
     return $out;
 }
 
-# yamlUrls reads the urls mapping from `package.urls` or a top-level `urls`.
+# yamlUrls reads the `package.urls` mapping (name -> url) into a map.
 func yamlUrls(doc as yaml.Value) {
     def out as map of string to string init {};
     def ptr as string init "/package/urls";
-    if (not yaml.has($doc, $ptr)) {
-        $ptr = "/urls";
-    }
     if (yaml.has($doc, $ptr)) {
         expectType(yaml.typeOf($doc, $ptr), "map", fieldWhere($ptr));
         for (def key in yaml.keys($doc, $ptr)) {
@@ -540,6 +556,9 @@ func decodeYaml(text as string) {
 func parseYaml(text as string) {
     def doc as yaml.Value init decodeYaml($text);
     expectDocument(yaml.typeOf($doc, ""));
+    if (yaml.typeOf($doc, "") == "map") {
+        expectNoTopLevel(yaml.keys($doc, ""));
+    }
     def pkg as Package init Package{
         name: yamlPkgStr($doc, "name"),
         version: yamlPkgStr($doc, "version"),
@@ -565,24 +584,20 @@ func parseYaml(text as string) {
 
 # --- JSON decoding ----------------------------------------------------------
 
-# jsonPkgStr reads a package string field from "package" or the top level.
+# jsonPkgStr reads a package string field from "package", "" when absent.
 func jsonPkgStr(doc as json.Value, field as string) {
-    for (def ptr in ["/package/" + $field, "/" + $field]) {
-        if (json.has($doc, $ptr)) {
-            expectType(json.typeOf($doc, $ptr), "string", fieldWhere($ptr));
-            return json.asString($doc, $ptr);
-        }
+    def ptr as string init "/package/" + $field;
+    if (not json.has($doc, $ptr)) {
+        return "";
     }
-    return "";
+    expectType(json.typeOf($doc, $ptr), "string", fieldWhere($ptr));
+    return json.asString($doc, $ptr);
 }
 
-# jsonStrList reads a string array field from "package" or the top level.
+# jsonStrList reads a string list field from "package".
 func jsonStrList(doc as json.Value, field as string) {
     def out as list of string init [];
     def ptr as string init "/package/" + $field;
-    if (not json.has($doc, $ptr)) {
-        $ptr = "/" + $field;
-    }
     if (json.has($doc, $ptr)) {
         expectType(json.typeOf($doc, $ptr), "list", fieldWhere($ptr));
         for (def i as int init 0; $i < json.length($doc, $ptr); $i = $i + 1) {
@@ -594,14 +609,10 @@ func jsonStrList(doc as json.Value, field as string) {
     return $out;
 }
 
-# jsonUrls reads the urls object (name -> url) from "package.urls" or a
-# top-level "urls" object into a map.
+# jsonUrls reads the "package.urls" object (name -> url) into a map.
 func jsonUrls(doc as json.Value) {
     def out as map of string to string init {};
     def ptr as string init "/package/urls";
-    if (not json.has($doc, $ptr)) {
-        $ptr = "/urls";
-    }
     if (json.has($doc, $ptr)) {
         expectType(json.typeOf($doc, $ptr), "map", fieldWhere($ptr));
         for (def key in json.keys($doc, $ptr)) {
@@ -645,6 +656,9 @@ func decodeJson(text as string) {
 func parseJson(text as string) {
     def doc as json.Value init decodeJson($text);
     expectDocument(json.typeOf($doc, ""));
+    if (json.typeOf($doc, "") == "map") {
+        expectNoTopLevel(json.keys($doc, ""));
+    }
     def pkg as Package init Package{
         name: jsonPkgStr($doc, "name"),
         version: jsonPkgStr($doc, "version"),
@@ -675,8 +689,9 @@ func parseJson(text as string) {
  * Every failure is a kind "manifest" error naming what is wrong and where: a
  * syntax error, a field of the wrong type (an unquoted `version = 1.0`, a
  * string where `authors` wants an array, an inline table where a constraint
- * belongs, a document that is not a table), or two keys in one table that
- * name the same deck, engine or scope pattern once folded.
+ * belongs, a document that is not a table), a `[package]` field at the top
+ * level (`name = "x"` above `[package]`), or two keys in one table that name
+ * the same deck, engine or scope pattern once folded.
  * The keys of `[decks]`, `[dev-decks]`, `[conflicts]`, `[sources]` and
  * `[registries]` come back folded (`deckname.fold`), since a deck name, and so
  * a scope pattern, is case-insensitive. `[engines]` keys are kept as written.

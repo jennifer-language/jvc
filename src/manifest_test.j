@@ -69,13 +69,85 @@ func testParseTomlFullSchema() {
     testing.assertEqual(depListGet($m.conflicts, "oldjvc"), "<1.0.0");
 }
 
-func testParseTomlLenientTopLevel() {
-    # name / version accepted at the top level too (no [package] table).
-    def src as string init "name = \"loose\"\nversion = \"1.0.0\"\n[decks]\nansi = \"*\"\n";
-    def m as Manifest init parse($src, "toml");
-    testing.assertEqual($m.pkg.name, "loose");
-    testing.assertEqual($m.pkg.version, "1.0.0");
-    testing.assertEqual(len($m.decks), 1);
+# topLevelDoc is a manifest in format with a valid [package] and field also at
+# its top level, written as the field's type wants it.
+func topLevelDoc(format as string, field as string) {
+    def value as string init '"x"';
+    if (lists.contains(["authors", "keywords", "capabilities"], $field)) {
+        $value = '["x"]';
+    }
+    if ($format == "toml") {
+        if ($field == "urls") {
+            $value = '{deck = "x"}';
+        }
+        return $field + " = " + $value +
+            "\n[package]\nname = \"@acme/x\"\nversion = \"1.0.0\"\n";
+    }
+    if ($field == "urls") {
+        $value = '{"deck": "x"}';
+    }
+    if ($format == "yaml") {
+        return $field + ": " + $value + "\npackage:\n  name: \"@acme/x\"\n  version: \"1.0.0\"\n";
+    }
+    return '{"' + $field + '": ' + $value + ', "package": {"name": "@acme/x", "version": "1.0.0"}}';
+}
+
+# The registry reads [package] only and refuses a manifest with one of its
+# fields at the top level, so jvc refuses it too rather than reading another
+# deck than the registry would record: every field, in every encoding.
+func testAPackageFieldAtTheTopLevelIsRefused() {
+    for (def format in ["toml", "yaml", "json"]) {
+        for (def field in [
+            "name",
+            "version",
+            "description",
+            "license",
+            "urls",
+            "authors",
+            "keywords",
+            "capabilities",
+            "bin",
+            "bin-dir"
+        ]) {
+            def kind as string init "";
+            def msg as string init "";
+            try {
+                parse(topLevelDoc($format, $field), $format);
+            } catch (e) {
+                $kind = $e.kind;
+                $msg = $e.message;
+            }
+            testing.assertEqual(
+                $format + " " + $field + ": " + $kind,
+                $format + " " + $field + ": manifest");
+            testing.assertContains($msg, "`" + $field + "` is at the top level");
+            testing.assertContains($msg, "belong in [package]");
+        }
+    }
+}
+
+# Without [package] the top-level name is refused too, not read as no name.
+func testATopLevelNameWithoutAPackageTableIsRefused() {
+    def kind as string init "";
+    try {
+        parse("name = \"loose\"\nversion = \"1.0.0\"\n[decks]\nansi = \"*\"\n", "toml");
+    } catch (e) {
+        $kind = $e.kind;
+    }
+    testing.assertEqual($kind, "manifest");
+}
+
+# The tables that do belong at the top level, and [package.urls], still read.
+func testTheTopLevelTablesStillRead() {
+    def m as Manifest init parse(
+        '{"package": {"name": "@acme/x", "version": "1.0.0", ' +
+            '"urls": {"deck": "u"}, "bin": "b"}, "engines": {"jennifer": ">=0.28.0"}, ' +
+            '"registries": {"@acme": "https://r.example"}}',
+        "json");
+    testing.assertEqual($m.pkg.urls["deck"], "u");
+    testing.assertEqual($m.pkg.bin, "b");
+    testing.assertEqual(len($m.engines), 1);
+    testing.assertEqual(len($m.registries), 1);
 }
 
 func testParseJson() {
