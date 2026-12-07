@@ -53,6 +53,7 @@ The publish gate does not run fmt: formatting is not correctness.
 | `JVC_CREDENTIALS` | the stored-login file, so a test never touches the real one |
 | `JVC_TOKEN` | a CI token, used when no identity token is available |
 | `JVC_TOKEN_REGISTRY` | the one registry `JVC_TOKEN` may be offered to |
+| `JVC_TRUSTED_AUDIENCE` | the one trusted-publishing audience accepted other than the registry's origin |
 
 ## The registry is a separate repository
 

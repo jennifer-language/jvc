@@ -560,10 +560,30 @@ machine that is logged in.
 
 Nothing has to be configured in jvc. It reads the audience the repository
 advertises, asks the CI system for a token carrying exactly that value, and
-sends it. **jvc never chooses an audience of its own**: the audience is the
-thing that stops a token minted for one service being replayed at another, so a
-repository that advertises no audience gets no identity token, not a guessed
-one.
+sends it to that repository only. **jvc never chooses an audience of its own**:
+the audience is the thing that stops a token minted for one service being
+replayed at another, so a repository that advertises no audience gets no
+identity token, not a guessed one.
+
+**The audience must be the registry's own origin.** A registry advertises the
+origin of its canonical URL: `scheme://host[:port]`, host lowercased, the
+default port (443, 80) and any path left out. jvc mints a token only for the
+origin of the registry it was pointed at (the `[registries]` entry,
+`--registry`, `$JVC_REGISTRY` or the default), normalised the same way, and
+compares the advertised value with it exactly. Any other audience is refused
+before anything is minted, with an error naming both values: a registry
+advertising another's audience is asking for a token it could replay there.
+
+| Pointed at | Advertised | Result |
+| --- | --- | --- |
+| `https://Registry.example:443/` | `https://registry.example` | minted |
+| `https://registry.example` | `https://other.example` | refused |
+| `https://mirror.example` | `https://registry.example` | refused, unless `$JVC_TRUSTED_AUDIENCE=https://registry.example` |
+
+A mirror or an internal name (jvc dials one origin, the registry's audience
+is another) is accepted by setting **`$JVC_TRUSTED_AUDIENCE`** to exactly the
+advertised audience, in the workflow's environment. The manifest cannot do it,
+since a pull request can change the manifest.
 
 **`$JVC_TOKEN`** is the fallback, for a CI system that issues no identity token
 or a machine that is not CI. It is a standing secret that proves possession and

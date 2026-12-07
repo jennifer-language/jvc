@@ -2545,7 +2545,7 @@ export func grantFor(base as string, auth as registry.Auth, requestUrl as string
     # search would stop there instead of reaching `$JVC_TOKEN`.
     if (isTrustedTarget($base, $auth, $requestUrl) and
         ciauth.providerAccepted($auth.trustedProviders, ciauth.identityProvider())) {
-        def minted as ciauth.Grant init ciauth.trustedGrant($auth.trustedAudience);
+        def minted as ciauth.Grant init ciauth.trustedGrant($base, $auth.trustedAudience);
         if ($minted.found or not ($minted.error == "")) {
             return $minted;
         }

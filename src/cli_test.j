@@ -1229,7 +1229,7 @@ func entry(name as string, text as string) {
 # (which must NOT be vendored) plus a src/ tree (which must be).
 func deckArchive() {
     def files as list of archive.Entry init [
-        entry("deck.toml", "name = \"@jennifer/routeros\"\n"),
+        entry("deck.toml", "[package]\nname = \"@jennifer/routeros\"\n"),
         entry("README.md", "not vendored"),
         entry("src/routeros.j", 'export func f() { return 1; }'),
         entry("src/query/words.j", "export def const N as int init 3;")
@@ -2002,7 +2002,7 @@ func testAFailedInstallIsNotDecoratedWithAWarning() {
 func trustedPublishingAuth() {
     def auth as registry.Auth init deviceAuth();
     $auth.trustedUrl = "/v1/publish";
-    $auth.trustedAudience = "r.example";
+    $auth.trustedAudience = "http://r.example";
     return $auth;
 }
 
@@ -2079,6 +2079,106 @@ func testTrustedPublishingIsOnlyTriedAtTheAdvertisedEndpoint() {
     os.setEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "");
     os.setEnv("JVC_CREDENTIALS", "");
     fs.removeAll($dir);
+}
+
+# trustedStandIn is a registry offering trusted publishing for audience, and the
+# CI system's token endpoint, on one loopback server. It answers until shut
+# down, and returns what it saw: `mint <audience>` for each token minted and
+# `publish <Authorization>` for each publish, one per line.
+func trustedStandIn(srv as httpd.Server, audience as string) {
+    def seen as string init "";
+    while (true) {
+        def req as httpd.Request;
+        try {
+            $req = httpd.accept($srv);
+        } catch (err) {
+            return $seen;
+        }
+        def at as string init httpd.path($req);
+        if ($at == "/.well-known/jennifer-registry") {
+            httpd.respond(
+                $req,
+                200,
+                '{"spec":"0.1.0","apis":[{"version":1,"basePath":"/v1"}],' +
+                    '"features":["publish"],"auth":{"trustedPublishing":' +
+                    '{"audience":"' + $audience + '","url":"/v1/publish"}}}');
+        } elseif ($at == "/mint") {
+            $seen = $seen + "mint " + httpd.query($req, "audience") + "\n";
+            httpd.respond($req, 200, '{"value":"minted-token"}');
+        } elseif ($at == "/v1/publish") {
+            $seen = $seen + "publish " + httpd.header($req, "Authorization") + "\n";
+            httpd.respond($req, 401, '{"error":"stand-in"}');
+        } else {
+            httpd.respond($req, 404, '{"error":"no"}');
+        }
+    }
+    return $seen;
+}
+
+# TrustedRun is what one publish against `trustedStandIn` produced.
+def struct TrustedRun {
+    base as string,
+    seen as string,
+    message as string
+};
+
+# publishToTrustedStandIn publishes once, in a GitHub job, to a stand-in
+# registry advertising audience; "<base>" in audience is replaced by the stand-in's
+# own base URL.
+func publishToTrustedStandIn(audience as string, accepted as string) {
+    def dir as string init credDir("trusted");
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def base as string init "http://" + httpd.address($srv);
+    def advertised as string init strings.replace($audience, "<base>", $base);
+    def t as task of string init spawn {
+        return trustedStandIn($srv, $advertised);
+    };
+    os.setEnv("ACTIONS_ID_TOKEN_REQUEST_URL", $base + "/mint?api-version=2.0");
+    os.setEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token");
+    os.setEnv(ciauth.ENV_TRUSTED_AUDIENCE, strings.replace($accepted, "<base>", $base));
+    def sentOut as Sent init sendPublish(
+        $base,
+        Source{repository: "https://git.example/acme/x", tag: "1.0.0", error: ""});
+    httpd.shutdown($srv);
+    def seen as string init task.wait($t);
+    os.setEnv(ciauth.ENV_TRUSTED_AUDIENCE, "");
+    os.setEnv("ACTIONS_ID_TOKEN_REQUEST_URL", "");
+    os.setEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "");
+    os.setEnv("JVC_CREDENTIALS", "");
+    fs.removeAll($dir);
+    return TrustedRun{base: $base, seen: $seen, message: $sentOut.outcome.message};
+}
+
+# A registry advertising another registry's audience is asking for a token it
+# could replay there: none is minted, and the refusal names both values and the
+# way to accept the audience on purpose.
+func testAForeignAudienceGetsNoTokenMinted() {
+    def run as TrustedRun init publishToTrustedStandIn("https://registry.jennifer-lang.dev", "");
+    testing.assertEqual($run.seen, "");
+    testing.assertContains($run.message, "\"https://registry.jennifer-lang.dev\"");
+    testing.assertContains($run.message, "\"" + $run.base + "\"");
+    testing.assertContains($run.message, ciauth.ENV_TRUSTED_AUDIENCE);
+}
+
+func testTheRegistrysOwnOriginIsMintedAndSentThere() {
+    def run as TrustedRun init publishToTrustedStandIn("<base>", "");
+    testing.assertEqual($run.seen, "mint " + $run.base + "\npublish Bearer minted-token\n");
+}
+
+# $JVC_TRUSTED_AUDIENCE accepts exactly its value, for a mirror; the token
+# still goes only to the registry jvc was pointed at.
+func testTheTrustedAudienceVariableAcceptsExactlyItsValue() {
+    def run as TrustedRun init publishToTrustedStandIn(
+        "https://registry.jennifer-lang.dev",
+        "https://registry.jennifer-lang.dev");
+    testing.assertEqual(
+        $run.seen,
+        "mint https://registry.jennifer-lang.dev\npublish Bearer minted-token\n");
+    def near as TrustedRun init publishToTrustedStandIn(
+        "https://registry.jennifer-lang.dev",
+        "https://registry.jennifer-lang.dev/");
+    testing.assertEqual($near.seen, "");
+    testing.assertContains($near.message, ciauth.ENV_TRUSTED_AUDIENCE + " is");
 }
 
 func testTheAdvertisedEndpointIsRecognised() {
@@ -5239,9 +5339,13 @@ func escapingRegistry(srv as httpd.Server) {
 # an escape sequence to the terminal (here through `jvc query`, run as the
 # command is).
 func testTheCommandPrintsNoEscapeSequences() {
-    def src as string init fs.realpath("src");
+    # The gate runs the overlays from a copy of src/, which is then the working
+    # directory; a run from the repository root has src/ below it.
+    def src as string init "";
     if (fs.exists("cli.j")) {
         $src = fs.realpath(".");
+    } else {
+        $src = fs.realpath("src");
     }
     def dir as string init fs.makeTempDir("", "jvc-term");
     fs.writeString(

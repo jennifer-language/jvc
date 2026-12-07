@@ -25,7 +25,10 @@
  * for a token carrying exactly that value, and the registry refuses every
  * other. That is what stops a token minted for one service being replayed at
  * another, and it is why this module never invents an audience: no advertised
- * audience means no trusted publishing, not a guess.
+ * audience means no trusted publishing, not a guess. Nor does it take every
+ * advertised one: a registry advertises its own origin, and an audience other
+ * than the configured registry's origin is a registry asking for another's
+ * token, accepted only through `$JVC_TRUSTED_AUDIENCE` (`audienceProblem`).
  *
  * Neither token is ever written to disk and neither is ever printed. What gets
  * reported is which mechanism was used, so an operator reading a build log can
@@ -33,7 +36,7 @@
  * @module ciauth
  * @example
  * import "./ciauth.j" as ciauth;
- * def g as ciauth.Grant init ciauth.trustedGrant($auth.trustedAudience);
+ * def g as ciauth.Grant init ciauth.trustedGrant($base, $auth.trustedAudience);
  * if ($g.found) { io.printf("authorised by %s\n", $g.mechanism); }
  */
 
@@ -46,6 +49,7 @@ import "./deadline.j" as deadline;
 import "./about.j" as about;
 import "./registry.j" as registry;
 import "./scopemap.j" as scopemap;
+import "./manifestcheck.j" as manifestcheck;
 
 /**
  * The environment variable a CI token is read from. The name is conventional
@@ -58,6 +62,13 @@ export def const ENV_TOKEN as string init "JVC_TOKEN";
  * See `environmentGrantFor`.
  */
 export def const ENV_TOKEN_REGISTRY as string init "JVC_TOKEN_REGISTRY";
+
+/**
+ * The environment variable that accepts one advertised trusted-publishing
+ * audience other than the configured registry's origin: a mirror or an internal
+ * name of the registry that audience names. See `audienceProblem`.
+ */
+export def const ENV_TRUSTED_AUDIENCE as string init "JVC_TRUSTED_AUDIENCE";
 
 # GitHub Actions hands a job the coordinates for minting an identity token in
 # these two variables, and sets neither unless the workflow asked for
@@ -280,23 +291,134 @@ export func parseMintReply(body as string) {
 }
 
 /**
+ * A registry base URL's origin, the form a registry advertises as its
+ * trusted-publishing audience: `scheme://host[:port]`, scheme and host
+ * lowercased, the default port (443 for https, 80 for http) and any path
+ * dropped.
+ * @param url {string} the registry base URL
+ * @return {string} the origin, or "" when url is not a registry base URL
+ *     (`manifestcheck.registryUrlProblem`) or its port is not 1 to 65535
+ */
+export func origin(url as string) {
+    if (not (manifestcheck.registryUrlProblem($url) == "")) {
+        return "";
+    }
+    def at as int init strings.indexOf($url, "://");
+    def scheme as string init strings.lower($url[..$at]);
+    def authority as string init $url[$at + 3..len($url)];
+    def slash as int init strings.indexOf($authority, "/");
+    if ($slash >= 0) {
+        $authority = $authority[..$slash];
+    }
+    def host as string init $authority;
+    def port as string init "";
+    def hostEnd as int init 0;
+    if (strings.startsWith($authority, "[")) {
+        def close as int init strings.indexOf($authority, "]");
+        if ($close < 0) {
+            return "";
+        }
+        $hostEnd = $close + 1;
+    } else {
+        $hostEnd = strings.indexOf($authority, ":");
+        if ($hostEnd < 0) {
+            $hostEnd = len($authority);
+        }
+    }
+    $host = strings.lower($authority[..$hostEnd]);
+    def after as string init $authority[$hostEnd..len($authority)];
+    if (not ($after == "")) {
+        if (not strings.startsWith($after, ":")) {
+            return "";
+        }
+        $port = canonicalPort($after[1..len($after)]);
+        if ($port == "") {
+            return "";
+        }
+    }
+    if (($scheme == "https" and $port == "443") or ($scheme == "http" and $port == "80")) {
+        $port = "";
+    }
+    if ($port == "") {
+        return $scheme + "://" + $host;
+    }
+    return $scheme + "://" + $host + ":" + $port;
+}
+
+# canonicalPort is a URL port without leading zeros, or "" when it is not one:
+# digits only, 1 to 65535.
+func canonicalPort(text as string) {
+    if ($text == "" or len($text) > 5) {
+        return "";
+    }
+    for (def ch in strings.chars($text)) {
+        if (not strings.contains("0123456789", $ch)) {
+            return "";
+        }
+    }
+    def n as int init convert.toInt($text);
+    if ($n < 1 or $n > 65535) {
+        return "";
+    }
+    return convert.toString($n);
+}
+
+/**
+ * Say why no identity token may be minted for an audience a registry
+ * advertises, or "" when one may.
+ *
+ * The audience is accepted when it equals the origin of the registry URL jvc
+ * was configured with (`origin`), or when `$JVC_TRUSTED_AUDIENCE` is set to
+ * exactly it. Anything else could be another registry's audience, which a
+ * registry advertising it would then replay there.
+ * @param base {string} the configured registry base URL the token would be sent to
+ * @param audience {string} the advertised `auth.trustedPublishing.audience`
+ * @return {string} the refusal, or ""
+ */
+export func audienceProblem(base as string, audience as string) {
+    def want as string init origin($base);
+    if (not ($want == "") and $audience == $want) {
+        return "";
+    }
+    def accepted as string init os.getEnv(ENV_TRUSTED_AUDIENCE);
+    if (not ($accepted == "") and $audience == $accepted) {
+        return "";
+    }
+    def why as string init "refusing to mint an identity token: the registry at " + $base +
+        " advertises the audience \"" + $audience + "\", but its origin is \"" + $want +
+        "\", and a token minted for another audience could be replayed at the registry " +
+        "it names. If " + $base + " is a mirror or internal name of that registry, set " +
+        ENV_TRUSTED_AUDIENCE + "=" + $audience;
+    if (not ($accepted == "")) {
+        $why = $why + " (" + ENV_TRUSTED_AUDIENCE + " is \"" + $accepted + "\")";
+    }
+    return $why;
+}
+
+/**
  * Ask the CI system for an identity token carrying exactly the audience the
  * registry advertised (a network call, to the CI system rather than to the
  * registry).
  *
  * An empty audience is a refusal rather than a request: the client is the party
  * that names the audience, and naming one of its own would defeat the check the
- * audience exists to make.
+ * audience exists to make. So is an audience other than the configured
+ * registry's origin (`audienceProblem`), checked before anything is minted.
+ * @param base {string} the configured registry base URL the token will be sent to
  * @param audience {string} the audience from `auth.trustedPublishing.audience`
  * @return {Grant} the identity token, nothing when this is not a CI job, or a failure
  */
-export func trustedGrant(audience as string) {
+export func trustedGrant(base as string, audience as string) {
     if (identityProvider() == "") {
         return noGrant();
     }
     if (strings.trim($audience) == "") {
         return failedGrant("this repository accepts trusted publishing but " +
             "advertises no audience, and a client must not choose one of its own");
+    }
+    def refused as string init audienceProblem($base, $audience);
+    if (not ($refused == "")) {
+        return failedGrant($refused);
     }
     def url as string init mintUrl(os.getEnv(GH_URL_VAR), $audience);
     def headers as map of string to string init about.headers();

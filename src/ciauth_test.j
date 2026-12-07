@@ -20,6 +20,7 @@ func clearEnv() {
     os.setEnv(GH_URL_VAR, "");
     os.setEnv(GH_TOKEN_VAR, "");
     os.setEnv(ENV_TOKEN, "");
+    os.setEnv(ENV_TRUSTED_AUDIENCE, "");
     for (def name in CI_VARS) {
         os.setEnv($name, "");
     }
@@ -109,7 +110,7 @@ func testAnotherProviderIsNotAccepted() {
 # A job with no identity is not a failure: it means "try the next mechanism".
 func testATrustedGrantOutsideAJobFindsNothingAndFailsNothing() {
     clearEnv();
-    def g as Grant init trustedGrant("reg.example");
+    def g as Grant init trustedGrant("https://reg.example", "https://reg.example");
     testing.assertFalse($g.found);
     testing.assertEqual($g.error, "");
 }
@@ -119,9 +120,97 @@ func testATrustedGrantOutsideAJobFindsNothingAndFailsNothing() {
 func testATrustedGrantRefusesToChooseAnAudience() {
     clearEnv();
     inGithubJob();
-    def g as Grant init trustedGrant("");
+    def g as Grant init trustedGrant("https://reg.example", "");
     testing.assertFalse($g.found);
     testing.assertContains($g.error, "must not choose one of its own");
+    clearEnv();
+}
+
+# --- the audience a token may be minted for ---------------------------------
+
+func testAnOriginIsNormalised() {
+    testing.assertEqual(origin("https://Registry.Example"), "https://registry.example");
+    testing.assertEqual(origin("HTTPS://registry.example/"), "https://registry.example");
+    testing.assertEqual(origin("https://registry.example:443"), "https://registry.example");
+    testing.assertEqual(origin("http://registry.example:80/"), "http://registry.example");
+    testing.assertEqual(origin("https://registry.example/v1/x"), "https://registry.example");
+    testing.assertEqual(
+        origin("https://registry.example:8443/a/"),
+        "https://registry.example:8443");
+    testing.assertEqual(origin("http://registry.example:443"), "http://registry.example:443");
+    testing.assertEqual(origin("https://registry.example:00443"), "https://registry.example");
+    testing.assertEqual(origin("http://[::1]:8080/r"), "http://[::1]:8080");
+    testing.assertEqual(origin("https://[::1]:443"), "https://[::1]");
+}
+
+func testAnOriginOfSomethingElseIsEmpty() {
+    for (def url in [
+        "",
+        "registry.example",
+        "ftp://registry.example",
+        "https://user@registry.example",
+        "https://registry.example?x=1",
+        "https://registry.example:http",
+        "https://registry.example:0",
+        "https://registry.example:65536",
+        "https://[::1",
+        "https://[::1]x"
+    ]) {
+        testing.assertEqual($url + " -> " + origin($url), $url + " -> ");
+    }
+}
+
+func testTheConfiguredRegistrysOriginIsAccepted() {
+    clearEnv();
+    testing.assertEqual(
+        audienceProblem("https://Registry.Example:443/", "https://registry.example"),
+        "");
+}
+
+# The advertised audience is compared as given: the registry advertises the
+# normalised origin, so another spelling of it is another audience.
+func testAnyOtherAudienceIsRefused() {
+    clearEnv();
+    for (def audience in [
+        "https://other.example",
+        "https://registry.example/",
+        "https://Registry.example",
+        "registry.example",
+        "http://registry.example",
+        "https://registry.example:8443"
+    ]) {
+        def why as string init audienceProblem("https://registry.example", $audience);
+        testing.assertContains($why, "\"" + $audience + "\"");
+        testing.assertContains($why, "\"https://registry.example\"");
+        testing.assertContains($why, ENV_TRUSTED_AUDIENCE + "=" + $audience);
+    }
+}
+
+func testTheTrustedAudienceVariableAcceptsOnlyItsExactValue() {
+    clearEnv();
+    os.setEnv(ENV_TRUSTED_AUDIENCE, "https://public.example");
+    testing.assertEqual(audienceProblem("https://mirror.example", "https://public.example"), "");
+    testing.assertFalse(audienceProblem("https://mirror.example", "https://public.example/") == "");
+    testing.assertFalse(audienceProblem("https://mirror.example", "https://other.example") == "");
+    clearEnv();
+}
+
+# An unusable base has no origin, and nothing matches an empty one.
+func testABaseWithNoOriginAcceptsNoAudience() {
+    clearEnv();
+    testing.assertFalse(audienceProblem("not a url", "") == "");
+}
+
+# The check comes before the mint: the token endpoint here is a loopback port
+# nothing answers on, so a mint attempt would fail with "identity provider".
+func testATrustedGrantForAForeignAudienceMintsNothing() {
+    clearEnv();
+    os.setEnv(GH_URL_VAR, "http://127.0.0.1:1/?api-version=2.0");
+    os.setEnv(GH_TOKEN_VAR, "request-token");
+    def g as Grant init trustedGrant("https://mirror.example", "https://public.example");
+    testing.assertFalse($g.found);
+    testing.assertContains($g.error, ENV_TRUSTED_AUDIENCE);
+    testing.assertFalse(strings.contains($g.error, "identity provider"));
     clearEnv();
 }
 
