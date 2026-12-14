@@ -54,11 +54,13 @@ The publish gate does not run fmt: formatting is not correctness.
 | `JVC_TOKEN` | a CI token, used when no identity token is available |
 | `JVC_TOKEN_REGISTRY` | the one registry `JVC_TOKEN` may be offered to |
 | `JVC_TRUSTED_AUDIENCE` | the one trusted-publishing audience accepted other than the registry's origin |
+| `JVC_GATE_TIMEOUT` | the time limit of each publish-gate run, in seconds (`0` for none) |
+| `JVC_INSECURE_HTTP` | `1` allows credentials over plain `http://` to another machine |
 
 ## The registry is a separate repository
 
-It carries its own copies of the four pure modules `catalog.j`, `resolver.j`,
-`constraint.j` and `deckname.j`.
+It carries its own copies of the five pure modules `catalog.j`, `resolver.j`,
+`constraint.j`, `deckname.j` and `enginerange.j`.
 A change to one here belongs there too, with
 its overlay. Diff
 both ways before copying: the registry has held fixes of its own before.
@@ -66,7 +68,7 @@ both ways before copying: the registry has held fixes of its own before.
 ## Continuous integration
 
 `.github/workflows/test.yml` runs every overlay, the linter, a launcher smoke
-test and jvc's own publish gate twice: against the **0.28.0 release tarball**,
+test and jvc's own publish gate twice: against the **0.29.0 release tarball**,
 the floor `[engines]` and the pragmas declare, and against an interpreter
 **built from the tip of the jennifer repository**. A release build enforces the
 version floors, so the first job proves jvc loads on the oldest interpreter it

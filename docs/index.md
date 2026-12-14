@@ -11,9 +11,9 @@ same tree.
 - **Packages are called *decks*** (singular: *deck*).
 - **The manifest is `deck.toml`** (or `deck.yaml` / `deck.yml` / `deck.json`);
   the resolved, installed set is pinned in `camcorder.lock`.
-- **A deck has a scoped name** such as `@jennifer/routeros`. It comes from a
+- **A deck has a scoped name** such as `@deckyard/routeros`. It comes from a
   registry or a git repository, is vendored into `vendor/`, and is imported as
-  `import "@jennifer/routeros/";`. Bare names (`ansi`, `http`) are bundled or
+  `import "@deckyard/routeros/";`. Bare names (`ansi`, `http`) are bundled or
   local modules, **not** decks. A bundled module is required via `[engines]`;
   a local one needs no entry.
 - jvc uses only the interpreter's bundled libraries and modules (`archive`,
@@ -41,7 +41,7 @@ normative for everything jvc does towards a registry.
 ## Project layout
 
 ```
-app-jvc/
+jvc/
 ├── bin/jvc         # the launcher (shebang; `bin` in deck.toml)
 ├── src/            # every module, with a co-located *_test.j overlay
 │   ├── cli.j       #   command logic and dispatch
@@ -62,6 +62,10 @@ app-jvc/
 │   ├── publish.j   #   the publish and pack paths
 │   ├── safepath.j  #   path-segment checks and safe archive unpacking
 │   ├── deadline.j  #   wall-clock limits on git runs and HTTP requests
+│   ├── about.j     #   jvc's version and User-Agent
+│   ├── authcode.j  #   the authcode login flow (PKCE, loopback redirect)
+│   ├── enginerange.j # [engines] ranges against an interpreter version
+│   ├── forge.j     #   what `jvc trust` binds (repository id, workflow)
 │   └── verify.j    #   the publish quality gate
 ├── completions/    # bash and fish
 ├── packaging/      # debian and archlinux

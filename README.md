@@ -7,8 +7,8 @@ result, and pins it so a fresh checkout rebuilds the same tree.
 
 - **Packages are called *decks*.** The manifest is `deck.toml`; the resolved
   set is pinned in `camcorder.lock`.
-- **A deck has a scoped name** such as `@jennifer/routeros`, is vendored into
-  `vendor/`, and is imported as `import "@jennifer/routeros/";`. Bare names
+- **A deck has a scoped name** such as `@deckyard/routeros`, is vendored into
+  `vendor/`, and is imported as `import "@deckyard/routeros/";`. Bare names
   (`ansi`, `http`) are bundled or local modules, not decks.
 - **jvc is the client.** The deck repository is a separate project, and it owns
   the [client
@@ -34,13 +34,13 @@ sudo pacman -U jvc-0.4.0-1-any.pkg.tar.zst    # Arch
 tar xzf jvc-0.4.0.tar.gz                      # anywhere else
 ```
 
-Each artifact has a sidecar `.sha256`. All need `jennifer` 0.28.0 or later.
+Each artifact has a sidecar `.sha256`. All need `jennifer` 0.29.0 or later.
 See [Installing jvc](https://jvc.jennifer-lang.dev/install.html).
 
 ## Quick start
 
 ```sh
-jvc add "@jennifer/routeros" "^0.1.0"     # add a requirement
+jvc add "@deckyard/routeros" "^0.8.0"     # add a requirement
 jvc install                               # install what camcorder.lock pins
 jvc update                                # advance to the newest allowed
 jvc publish                               # gate, then publish a tag

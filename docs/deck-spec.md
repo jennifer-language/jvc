@@ -181,7 +181,7 @@ version constraints** (string, §9).
 
 ```toml
 [decks]
-"@jennifer/routeros" = "^0.1.0"
+"@deckyard/routeros" = "^0.8.0"
 
 [dev-decks]
 "@acme/testkit" = "^1.0.0"
@@ -208,7 +208,7 @@ version constraints** (string, §9).
   requirement (§9) does not apply, so `"<1.0.0"` conflicts with
   `0.9.0-beta.1` and `1.0.0-rc.1`, and `"*"` with `2.0.0-rc.1`.
 - A **scoped** deck name (§7) contains a `/`, so its key **MUST** be quoted in
-  TOML (`"@jennifer/routeros" = "^0.1.0"`). It is kept as a single key, which
+  TOML (`"@deckyard/routeros" = "^0.8.0"`). It is kept as a single key, which
   tools address as one JSON-Pointer reference token (RFC 6901 escaping).
 - **Keys are folded to lowercase at parse**, in `[decks]`, `[dev-decks]`,
   `[conflicts]` and `[sources]` alike, since deck names are case-insensitive
@@ -431,7 +431,7 @@ A module name has one of two forms, and the form decides who owns it:
   module (in the interpreter's module path, versioned with the engine) or a
   **local** module (an `-I` path or a `./relative` file, with no version).
   Example: `ansi`, `semver`, `utf8`.
-- **Scoped** - `@scope/deck`. Example: `@jennifer/routeros`. A scoped name is
+- **Scoped** - `@scope/deck`. Example: `@deckyard/routeros`. A scoped name is
   a **deck**, from a registry or from `[sources]`: the only form jvc resolves,
   versions and vendors. Its grammar is normative in the
   [server specification](https://registry.jennifer-lang.dev/specs/specs-server.html)
@@ -542,21 +542,21 @@ a defined meaning without being vendored: `template/`, the frame template
   consumer's tree carries library code only.
 - Files under `src/` are written to **`vendor/<scope>/<deck>/`** - note there is
   **no `@` on disk**; the interpreter's resolver swaps `@`→vendor root. So
-  `src/routeros.j` → `vendor/jennifer/routeros/routeros.j`, and
-  `src/query/words.j` → `vendor/jennifer/routeros/query/words.j`.
+  `src/routeros.j` → `vendor/deckyard/routeros/routeros.j`, and
+  `src/query/words.j` → `vendor/deckyard/routeros/query/words.j`.
 - The deck **MUST** provide an entrypoint **`src/<deck>.j`** (→
   `vendor/<scope>/<deck>/<deck>.j`). jvc refuses the install when either is
   missing.
 
 **Import spelling.** A vendored scoped deck is imported as `import "@scope/deck/"`,
 which binds the `deck.` namespace and resolves `vendor/<scope>/<deck>/<deck>.j`
-via the interpreter's `@scope/package` resolver. The vendor root is the nearest
-`vendor/` above the program, else `--vendor DIR`, else `$JENNIFER_VENDOR`.
+via the interpreter's `@scope/package` resolver. The vendor root is `--vendor DIR`,
+else `$JENNIFER_VENDOR`, else the nearest `vendor/` above the program.
 Subdirectory files are importable too: `import "@scope/deck/sub/x.j"`.
 
 ```jennifer
-import "@jennifer/routeros/";        # vendor/jennifer/routeros/routeros.j
-routeros.greet();                    # binds the `routeros.` namespace
+import "@deckyard/routeros/";        # vendor/deckyard/routeros/routeros.j
+routeros.connectTLS("192.168.88.1", "admin", $password); # binds the `routeros.` namespace
 ```
 
 ### 10.2 Install order
@@ -677,13 +677,13 @@ reproducible "recording" of what was installed:
 {
   "lockfileVersion": 1,
   "decks": {
-    "@jennifer/routeros": {
-      "version": "0.1.0",
-      "url": "https://…/routeros-0.1.0.tar.gz",
+    "@deckyard/routeros": {
+      "version": "0.8.0",
+      "url": "https://…/routeros-0.8.0.tar.gz",
       "kind": "tar.gz",
       "checksum": "sha256:…",
-      "engines": { "jennifer": ">=0.25.0" },
-      "requires": { "@jennifer/net": "^1.0.0" },
+      "engines": { "jennifer": ">=0.29.0" },
+      "requires": { "@deckyard/mikrotik": "^0.6.0" },
       "capabilities": ["net"],
       "registry": "https://registry.jennifer-lang.dev"
     },
@@ -1042,7 +1042,7 @@ homepage = "https://acme.example/tool"
 jennifer = ">=0.25.0"
 
 [decks]
-"@jennifer/routeros" = "^0.1.0"
+"@deckyard/routeros" = "^0.8.0"
 
 [dev-decks]
 "@acme/testkit" = "^1.0.0"
@@ -1069,7 +1069,7 @@ jennifer = ">=0.25.0"
     "capabilities": ["net"]
   },
   "engines": { "jennifer": ">=0.25.0" },
-  "decks": { "@jennifer/routeros": "^0.1.0" },
+  "decks": { "@deckyard/routeros": "^0.8.0" },
   "dev-decks": { "@acme/testkit": "^1.0.0" },
   "conflicts": { "@old/tool": "<1.0.0" }
 }
@@ -1092,7 +1092,7 @@ package:
 engines:
   jennifer: ">=0.25.0"
 decks:
-  "@jennifer/routeros": "^0.1.0"
+  "@deckyard/routeros": "^0.8.0"
 dev-decks:
   "@acme/testkit": "^1.0.0"
 conflicts:

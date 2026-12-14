@@ -32,7 +32,7 @@ so no `-I` flag is needed.
 | `new <name> --from <deck> [--version C] [--source U]` | scaffold an app frame over an engine deck |
 | `publish [--remote N] [--repository R] [--tag T] [--no-verify]` | validate, run the quality gate, then publish to the repository |
 | `pack [--out D] [--url U] [--operator-command] [--no-verify]` | build a release tarball instead of publishing |
-| `app install <git-url\|@scope/deck> [--version C \| --commit ID]` | install a runnable app and put its command on PATH |
+| `app install <git-url\|@scope/deck> [--version C \| --commit ID] [--name N] [--scope S] [--system]` | install a runnable app and put its command on PATH |
 | `app list`                           | show installed apps                             |
 | `app update [name...]`               | reinstall installed apps at the newest allowed version |
 | `app uninstall <name>`               | remove an app and its command                   |
@@ -69,7 +69,7 @@ the command's usage line:
 No argument of jvc starts with `-`, so there is no `--` terminator.
 
 `--dev` targets the `[dev-decks]` section instead of `[decks]`. A `[decks]` /
-`[dev-decks]` dependency **must be scoped** (`@jennifer/routeros`), whether it
+`[dev-decks]` dependency **must be scoped** (`@deckyard/routeros`), whether it
 comes from a registry or from `[sources]`. `add` rejects a bare name (e.g.
 `ansi`) with guidance: a bundled module is engine-provided (require it via
 `[engines]`), and a local (`-I` / `./relative`) module is not a dependency.
@@ -742,8 +742,8 @@ no read does. An expired token is refreshed as described under
 ## Withdrawing a version
 
 ```sh
-jvc yank @mplx/clispinner 0.1.0
-jvc unyank @mplx/clispinner 0.1.0
+jvc yank @skiffyard/clispinner 0.1.0
+jvc unyank @skiffyard/clispinner 0.1.0
 ```
 
 Yanking **does not delete**. jvc never *chooses* a yanked version when it
@@ -1111,25 +1111,25 @@ writing the lock.
    deck), and `checksum` for a `tar.gz` deck or `ref` + `commit` for a git
    one.
 
-The manifest below requires only `@jennifer/routeros`; its dependency
-`@jennifer/net` is pulled in transitively:
+The manifest below requires only `@deckyard/routeros`; its dependency
+`@deckyard/mikrotik` is pulled in transitively:
 
 ```
 $ ./bin/jvc install
 resolved (no camcorder.lock yet)
 installed 2 deck(s):
-  ok    @jennifer/routeros 0.1.0 -> https://reg.example/routeros-0.1.0.tar.gz
-        vendored @jennifer/routeros (1 file(s))
-  ok    @jennifer/net 1.0.0 -> https://reg.example/net-1.0.0.tar.gz
-        vendored @jennifer/net (1 file(s))
+  ok    @deckyard/routeros 0.8.0 -> https://reg.example/routeros-0.8.0.tar.gz
+        vendored @deckyard/routeros (1 file(s))
+  ok    @deckyard/mikrotik 0.6.0 -> https://reg.example/mikrotik-0.6.0.tar.gz
+        vendored @deckyard/mikrotik (1 file(s))
 lock: ./camcorder.lock
 ```
 
 A scoped deck installed this way is imported directly:
 
 ```jennifer
-import "@jennifer/routeros/";        # vendor/jennifer/routeros/routeros.j
-routeros.greet();
+import "@deckyard/routeros/";        # vendor/deckyard/routeros/routeros.j
+routeros.connectTLS("192.168.88.1", "admin", $password);
 ```
 
 ## new
@@ -1657,8 +1657,8 @@ warning: the gate runs jennifer 0.25.0-dev+30.966c976, a development build of 0.
 
 ```
 $ jvc pack --operator-command
-packaged @jennifer/routeros@0.1.0
-  tarball:  dist/routeros-0.1.0.tar.gz
+packaged @deckyard/routeros@0.8.0
+  tarball:  dist/routeros-0.8.0.tar.gz
   checksum: sha256:63b7…c16b
   checks:   passed
   ok    lint: 1 module(s) clean
@@ -1666,7 +1666,7 @@ packaged @jennifer/routeros@0.1.0
   ok    docblocks: no doc drift
 
 to register it, host the tarball at your URL and run, on the repository's own host:
-  deckadmin add '@jennifer/routeros' '0.1.0' 'https://…/routeros-0.1.0.tar.gz' '…' --checksum 'sha256:63b7…c16b'
+  deckadmin add '@deckyard/routeros' '0.8.0' 'https://…/routeros-0.8.0.tar.gz' '…' --checksum 'sha256:63b7…c16b'
 ```
 
 ## Limits
@@ -1722,3 +1722,7 @@ escape sequence there could rewrite the terminal.
 | `src/safepath.j`    | path-segment checks and `safepath.unpack` for archives |
 | `src/manifestcheck.j` | the manifest check `install`, `new` and `publish` share |
 | `src/deadline.j`    | wall-clock limits on child processes and HTTP requests |
+| `src/about.j`       | jvc's version and the `User-Agent` it sends       |
+| `src/authcode.j`    | the client half of the `authcode` login flow (PKCE, loopback redirect) |
+| `src/enginerange.j` | a deck's `[engines]` range and whether an interpreter admits it |
+| `src/forge.j`       | the repository id and workflow claim `jvc trust` binds |

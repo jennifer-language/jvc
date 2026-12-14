@@ -68,7 +68,7 @@ jennifer = ">=0.25.0"
 # @scope/deck (and quoted, since they contain a `/`). A bundled module goes in
 # [engines] above, not here.
 [decks]
-"@jennifer/routeros" = "^0.1.0"
+"@deckyard/routeros" = "^0.8.0"
 
 # Development-only requirements (needed to build/test, not to run).
 [dev-decks]
@@ -81,7 +81,7 @@ jennifer = ">=0.25.0"
 # Where a deck comes from, when not the registry: deck = git URL. Optional;
 # the version constraint stays in [decks] above.
 [sources]
-"@jennifer/routeros" = "https://github.com/jennifer-language/deck-routeros.git"
+"@deckyard/routeros" = "https://github.com/deckyard/deck-routeros.git"
 ```
 
 The same data is expressible as `deck.json`, with the package fields under a
@@ -95,7 +95,7 @@ The same data is expressible as `deck.json`, with the package fields under a
     "urls": { "deck": "https://git.acme.example/acme/tool/raw/main/deck.toml" }
   },
   "engines": { "jennifer": ">=0.25.0" },
-  "decks": { "@jennifer/routeros": "^0.1.0" },
+  "decks": { "@deckyard/routeros": "^0.8.0" },
   "dev-decks": { "@acme/testkit": "^1.0.0" },
   "conflicts": { "@old/tool": "<1.0.0" }
 }
@@ -112,7 +112,7 @@ package:
 engines:
   jennifer: ">=0.25.0"
 decks:
-  "@jennifer/routeros": "^0.1.0"
+  "@deckyard/routeros": "^0.8.0"
 ```
 
 TOML, YAML, and JSON are equivalent: each parses to the same model. **A verb
@@ -125,13 +125,13 @@ lowercase. Edit a manifest whose comments matter by hand.
 
 A module name tells you who owns it, and only one kind is a dependency:
 
-- **Scoped** - `@scope/deck` (`@jennifer/routeros`): a **deck**, from a
+- **Scoped** - `@scope/deck` (`@deckyard/routeros`): a **deck**, from a
   registry or from `[sources]`, and the only form jvc resolves, versions and
   vendors. Delivered as a `.tar.gz` or from a git commit, installed into the
-  **vendor tree**, imported as `import "@jennifer/routeros/";` (binds the
+  **vendor tree**, imported as `import "@deckyard/routeros/";` (binds the
   `routeros.` namespace). `[decks]`, `[dev-decks]` and `[conflicts]` keys
   **must be scoped**. Because the name contains a `/`, quote it in TOML:
-  `"@jennifer/routeros" = "^0.1.0"`. The scope half may carry a hyphen
+  `"@deckyard/routeros" = "^0.8.0"`. The scope half may carry a hyphen
   (`@jennifer-language/routeros`); the deck half may not, since it becomes the
   namespace you bind. `jvc install` and `jvc update` check every name and
   constraint in the manifest first and name any entry they cannot use.
@@ -157,12 +157,12 @@ carries library code and nothing else. Files land in `vendor/<scope>/<deck>/`
 (no `@` on disk), and the entrypoint must be `src/<deck>.j`:
 
 ```
-routeros-0.1.0.tar.gz            jvc install →     vendor/
+routeros-0.8.0.tar.gz            jvc install →     vendor/
 ├── deck.toml   (ignored)                          └── jennifer/
 ├── README.md   (ignored)                              └── routeros/
-└── src/                                                    ├── routeros.j   ← import "@jennifer/routeros/"
+└── src/                                                    ├── routeros.j   ← import "@deckyard/routeros/"
     ├── routeros.j   (entrypoint)                           └── query/
-    └── query/words.j                                           └── words.j   ← import "@jennifer/routeros/query/words.j"
+    └── query/words.j                                           └── words.j   ← import "@deckyard/routeros/query/words.j"
 ```
 
 A `tar.gz` version's `sha256` checksum is verified against the downloaded bytes

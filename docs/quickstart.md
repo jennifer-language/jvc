@@ -7,7 +7,7 @@ reference](cli.md).
 
 ```sh
 jvc list                                  # what the manifest says
-jvc add "@jennifer/routeros" "^0.1.0"     # add a requirement
+jvc add "@deckyard/routeros" "^0.8.0"     # add a requirement
 jvc install                               # install what camcorder.lock pins
 jvc update                                # advance to the newest allowed
 jvc check                                 # can this interpreter run the deck?
@@ -24,7 +24,7 @@ jvc login                    # device flow (or a browser) via the registry's pro
 jvc whoami                   # what your stored token says, without a call
 jvc scopes                   # who owns what on that registry
 jvc claim mplx               # claim a scope matching your username, or an organisation's
-jvc query "@mplx/clispinner" # resolve a deck against the registry
+jvc query "@skiffyard/clispinner" # resolve a deck against the registry
 ```
 
 An organisation's scope needs the registry's GitHub application approved for
@@ -95,7 +95,7 @@ edit `deck.toml`. They rewrite the whole file from its parsed model, dropping
 ## Consuming it
 
 ```sh
-# consumer's deck.toml:  [decks]  "@mplx/clispinner" = "^0.1.0"
-jvc install          # -> vendor/mplx/clispinner/clispinner.j
-# app.j:  import "@mplx/clispinner/";  -> clispinner.startSpinner(...)
+# consumer's deck.toml:  [decks]  "@skiffyard/clispinner" = "^0.5.0"
+jvc install          # -> vendor/skiffyard/clispinner/clispinner.j
+# app.j:  import "@skiffyard/clispinner/";  -> clispinner.startSpinner(...)
 ```
