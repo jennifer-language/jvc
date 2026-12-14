@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for scaffold.j: placeholder bindings, substitution, the
 # template/ extraction rule, and the built-in frame. All pure - no filesystem
@@ -236,8 +236,8 @@ func testTemplateSubpathOnlyAtTheLayoutRoot() {
     testing.assertEqual(templateSubpath("template/content/", ""), "");
 }
 
-# Regression: `src` used to pass as the "one wrapping directory", so a deck
-# whose sources held src/template/render.j stamped that file into every frame.
+# `src` does not pass as the "one wrapping directory": a deck whose sources hold
+# src/template/render.j would stamp that file into every frame.
 func testFromArchiveIgnoresATemplateDirectoryUnderSrc() {
     def files as list of archive.Entry init [
         entry("deck.toml", "name = \"@you/cms\"\n"),
@@ -268,7 +268,7 @@ func octalField(n as int, width as int) {
 }
 
 # rawTar writes a ustar archive by hand. `archive.pack` refuses a member name
-# with a `..` segment (as of 0.24.0-dev+126), so this is the only way a test can
+# with a `..` segment, so this is the only way a test can
 # hand jvc the archive a hostile publisher would. Names and bodies are ASCII.
 func rawTar(names as list of string, bodies as list of string) {
     def out as string init "";

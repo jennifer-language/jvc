@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for publish.j: packaging (what goes into the tarball),
 # manifest validation, capability and jennifer-tiny checks, the operator
@@ -71,8 +71,8 @@ func modeOf(data as bytes, name as string) {
     return -1;
 }
 
-# Every member used to be 0o644, so a deck's [package] bin was never executable
-# once installed.
+# With every member 0o644, a deck's [package] bin would never be executable once
+# installed.
 func testPackDeckKeepsTheExecutableBit() {
     def dir as string init makeDeck("exec", "@jennifer/routeros", false);
     fs.mkdirAll($dir + "/src/bin");
@@ -96,8 +96,8 @@ func testPackDeckKeepsTheTestOverlays() {
     fs.removeAll($dir);
 }
 
-# A trailing slash used to leave every name with its directory on, so nothing
-# matched and the archive came out empty.
+# A trailing slash must not leave every name with its directory on: nothing
+# would match and the archive would come out empty.
 func testPackDeckAcceptsATrailingSlash() {
     def dir as string init makeDeck("slash", "@jennifer/routeros", false);
     def data as bytes init packDeck($dir + "/");
@@ -397,8 +397,8 @@ func testUsesOfIgnoresADocblockMention() {
     testing.assertEqual($found[0], "os");
 }
 
-# An alias or a trailing comment used to hide the library from the check, so
-# `use gpio as g;` passed a jennifer-tiny claim.
+# An alias or a trailing comment does not hide the library from the check, so
+# `use gpio as g;` cannot pass a jennifer-tiny claim.
 func testUsesOfSeesThroughAnAliasAndAComment() {
     def src as string init "use term as t;\nuse gpio; # pins\nuse serial;# port\n" +
         "use  spi   as  bus ;\n";

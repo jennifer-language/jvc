@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for cli.j: the manifest verbs, the lockfile, vendoring,
 # credentials, the argument helpers and dispatch, against temp directories and
@@ -941,7 +941,7 @@ func testEmptyLockIsStale() {
     testing.assertContains(lockStaleReason({"@acme/alpha": "*"}, $none), "no decks");
 }
 
-# A project with no requirements locks nothing, and used to re-resolve on every
+# A project with no requirements locks nothing, and must not re-resolve on every
 # install because of it.
 # The same registry spelled with a trailing slash or another case is the same
 # registry, and a registry deck delivered as git is still that registry's.
@@ -960,7 +960,7 @@ func testAnEmptyLockWithNoRootsIsCurrent() {
     testing.assertEqual(lockStaleReason($noRoots, $none), "");
 }
 
-# A removed requirement used to stay locked and vendored for good.
+# A removed requirement does not stay locked and vendored for good.
 func testALockedDeckNothingRequiresMakesTheLockStale() {
     def locked as list of catalog.Candidate init [
         needs("@acme/alpha", "1.2.0", "@acme/beta", "^1.0.0"),
@@ -1593,7 +1593,7 @@ func testCredentialsNeedAHome() {
     }
 }
 
-# A refresh answered with no token used to be stored, which erased the entry.
+# A refresh answered with no token is not stored: it would erase the entry.
 func testFinishLoginRefusesAnEmptyToken() {
     def dir as string init fs.makeTempDir("", "jvc-cred");
     os.setEnv("JVC_CREDENTIALS", $dir + "/credentials.json");
@@ -2378,9 +2378,9 @@ func testReloginAdviceNamesTheRegistry() {
 # --- a development build passes every floor, fails every upper bound --------
 
 func testADevBuildBypassesAFloorItCouldNotMeet() {
-    # The case that started this: 0.24.0-dev refused a deck needing >=0.25.0,
-    # while the interpreter itself would have loaded that deck's source without
-    # complaint. A gate stricter than the thing it stands in for is a bug.
+    # A 0.24.0-dev build must not refuse a deck needing >=0.25.0 while the
+    # interpreter itself would load that deck's source without complaint. A
+    # gate stricter than the thing it stands in for is a bug.
     def engines as list of manifest.Dependency init manifest.depListSet([], "jennifer", ">=0.25.0");
     def out as Outcome init engineSatisfied($engines, "jennifer", "0.24.0-dev+28");
     testing.assertTrue($out.ok);
@@ -3304,7 +3304,7 @@ func stopStandIn(srv as httpd.Server, t as task of int) {
 
 # A release is installed at the commit the registry's record pins (client
 # specification 4.1). The tag was force-moved after the record was made; the
-# install used to follow it to the new commit.
+# install must not follow it to the new commit.
 func testAPublishedAppIsInstalledAtTheRecordedCommit() {
     def root as string init fs.makeTempDir("", "jvc-pinned-app");
     # Every cleanup is deferred, so a throw part way leaves no daemon, server
@@ -3410,7 +3410,7 @@ func testARegistryArchiveUrlMustBeHttp() {
     testing.assertThrows("fetchRegistryLocal", "fetch");
 }
 
-# A bare archive's `tools/src/b.j` sorts after `src/b.j` and used to be vendored
+# A bare archive's `tools/src/b.j` sorts after `src/b.j` and must not be vendored
 # over it, as if `tools` were a wrapper directory.
 func testASiblingSrcFolderDoesNotOverwriteTheDeck() {
     def dir as string init freshDir("siblingsrc");
@@ -3577,7 +3577,7 @@ func testARefusedRefreshCarriesTheRegistrysReason() {
 # --- names and constraints are checked where they enter ---------------------
 
 func testANameThatWalksAPathIsNeverVendored() {
-    # `@../src` used to land in vendor/../src, removing the project's own src/
+    # `@../src` must not land in vendor/../src, removing the project's own src/
     def dir as string init freshDir("walk");
     fs.mkdirAll($dir + "/src");
     fs.writeString($dir + "/src/main.j", "mine");
@@ -3701,7 +3701,7 @@ func octalField(n as int, width as int) {
 }
 
 # rawTar writes a ustar archive by hand. `archive.pack` refuses a member name
-# with a `..` segment (as of 0.24.0-dev+126), so this is the only way a test can
+# with a `..` segment, so this is the only way a test can
 # hand jvc the archive a hostile publisher would. Names and bodies are ASCII.
 func rawTar(names as list of string, bodies as list of string) {
     def out as string init "";
@@ -3743,7 +3743,7 @@ func testAnEscapingEntryIsNotWrittenOutsideTheProject() {
 }
 
 func testAVendoredDeckIsReadableByOthers() {
-    # makeTempDir is owner-only, and the rename used to keep that mode
+    # makeTempDir is owner-only, and the rename must not keep that mode
     def dir as string init freshDir("vmode");
     installArchive($dir, "@jennifer/routeros", deckArchive(), "", "tar.gz");
     testing.assertEqual(fs.stat($dir + "/vendor/jennifer/routeros").mode & 0o777, 0o755);
@@ -3899,7 +3899,7 @@ func testTheCredentialFileIsNeverOpenToOthers() {
 }
 
 func testAMapperKeepsWhatItLearned() {
-    # a struct argument is a copy, so the old mapFor never kept its cache
+    # a struct argument is a copy, so a mapFor caching into it keeps nothing
     def mp as Mapper init newMapper(noRegistries(), "http://127.0.0.1:1");
     def known as Mapper init learn($mp, "@acme/a");
     testing.assertEqual(len($known.failed), 1);

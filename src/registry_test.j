@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for registry.j: URL building and response parsing, the
 # readers fed fake `http.Response`s. No request is sent. Run with:
@@ -385,8 +385,8 @@ func testDiscoveryCarriesTheAuthEndpoints() {
     testing.assertEqual($d.auth.refreshUrl, "/v1/auth/refresh");
 }
 
-# The flat keys registries served before 2026-10-22 are no longer read: the
-# live registry serves the nested object since 2026-10-27, as agreed with it.
+# The flat trusted-publishing keys are not read: the registry serves the nested
+# object.
 func testFlatTrustedPublishingKeysAreNotRead() {
     def d as Discovery init parseDiscovery('{"spec":"0.1.0",' +
         '"apis":[{"version":1,"basePath":"/v1"}],"features":["publish"],' +
@@ -413,7 +413,7 @@ func testTrustedPublishingIsReadFromANestedObject() {
     testing.assertEqual($d.auth.trustedProviders[1], "gitlab-ci");
 }
 
-# `providers` as one string, the old flat shape, is no providers.
+# `providers` as one string, a flat shape, is no providers.
 func testProvidersAsAStringAreNotRead() {
     def d as Discovery init parseDiscovery('{"spec":"0.1.0",' +
         '"apis":[{"version":1,"basePath":"/v1"}],"features":["publish"],' +
@@ -666,7 +666,7 @@ func testAServerFaultCarriesItsDetail() {
     testing.assertEqual($r.detail, "github timed out");
 }
 
-# A 200 with no token used to be "done" with an empty bearer token.
+# A 200 with no token is not "done" with an empty bearer token.
 func testATwoHundredWithoutATokenIsAnError() {
     def r as TokenReply init parseTokenReply(200, '{"login":"alice"}');
     testing.assertFalse($r.done);
@@ -676,7 +676,7 @@ func testATwoHundredWithoutATokenIsAnError() {
     testing.assertEqual($r.detail, "the registry issued no token");
 }
 
-# A proxy's page on a 200 used to throw out of json.decode.
+# A proxy's page on a 200 does not throw out of json.decode.
 func testATwoHundredThatIsNotJsonIsNotAnAnswer() {
     def r as TokenReply init parseTokenReply(200, "<html>captive portal</html>");
     testing.assertFalse($r.done);
@@ -987,9 +987,9 @@ func testANonAsciiClaimSurvivesDecoding() {
 }
 
 func testASuccessfulReplyIsNeverTagged() {
-    # The bug this guards: a 201 publish body is valid JSON the caller parses,
-    # so appending "[answered by ...]" to it broke the parse and reported a
-    # publish that had actually landed as a failure.
+    # A 201 publish body is valid JSON the caller parses, so appending
+    # "[answered by ...]" to it would break the parse and report a publish that
+    # had actually landed as a failure.
     def body as string init '{"name":"@mplx/clispinner","version":"0.1.0",' +
         '"commit":"42ffcf4d9b3afe4c13bca53e1d5139a32e36800b"}';
     testing.assertEqual(withResponder(201, $body, "cloudflare, request abc"), $body);
@@ -1057,7 +1057,7 @@ func outage() {
 }
 
 func testAnOutageIsAnErrorNotAnEmptyAnswer() {
-    # a 503 used to parse as "no versions", reported as "no such deck"
+    # a 503 is not "no versions", reported as "no such deck"
     testing.assertThrows("outage", "registry");
     try {
         outage();
@@ -1067,7 +1067,7 @@ func testAnOutageIsAnErrorNotAnEmptyAnswer() {
     }
 }
 
-# A failure on these used to be parsed as an answer: an outage on /resolve read
+# A failure on these is not parsed as an answer: an outage on /resolve would read
 # as "not found", one on /scopes as "no scopes", and one on the device start as
 # a blank code.
 func testResolveScopesAndDeviceStartCheckTheStatus() {
@@ -1153,7 +1153,7 @@ func testANotFoundResolutionIsStillAnAnswer() {
 }
 
 func testASuccessWhoseBodyIsNotJsonSaysSo() {
-    # a proxy's HTML page on a 200 used to surface as "could not reach"
+    # a proxy's HTML page on a 200 does not surface as "could not reach"
     def p as PublishReply init parsePublishReply(200, "<html>ok</html>");
     testing.assertContains($p.error, "not JSON");
     testing.assertContains(parseYankReply(200, "<html>").error, "not JSON");

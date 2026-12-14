@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Stamping an app **frame** out of an engine deck: the pure half of `jvc new`.
@@ -68,7 +68,7 @@ export def struct File {
  * @param version {string} the resolved engine deck version
  * @return {map of string to string} the placeholder bindings
  */
-export func vars(name as string, deck as string, version as string) {
+export func vars(name as string, deck as string, version as string) as map of string to string {
     def namespace as string init $deck;
     def slash as int init strings.indexOf($deck, "/");
     if ($slash >= 0) {
@@ -85,10 +85,10 @@ export func vars(name as string, deck as string, version as string) {
  * @param bindings {map of string to string} the placeholder bindings
  * @return {string} the substituted text
  */
-export func substitute(text as string, bindings as map of string to string) {
+export func substitute(text as string, bindings as map of string to string) as string {
     def out as string init $text;
     for (def key in $bindings) {
-        # Single-quoted: "{{" would open an interpolation slot on jennifer >= 0.24.
+        # Single-quoted: "{{" would open an interpolation slot.
         $out = strings.replace($out, '{{' + $key + '}}', $bindings[$key]);
     }
     return $out;
@@ -112,7 +112,7 @@ export func substitute(text as string, bindings as map of string to string) {
  * @param root {string} the archive's layout root, "" or `<w>/`
  * @return {string} the path under template/, or "" when not under it or unsafe
  */
-export func templateSubpath(entryName as string, root as string) {
+export func templateSubpath(entryName as string, root as string) as string {
     def n as string init safepath.underRoot($entryName, $root);
     if (not strings.startsWith($n, "template/")) {
         return "";
@@ -149,7 +149,10 @@ func stampBytes(data as bytes, bindings as map of string to string) {
  * @return {list of File} the frame files (empty when the deck ships no template)
  * @throws {Error} when the archive cannot be unpacked
  */
-export func fromArchive(data as bytes, format as string, bindings as map of string to string) {
+export func fromArchive(
+    data as bytes,
+    format as string,
+    bindings as map of string to string) as list of File {
     def out as list of File init [];
     def entries as list of archive.Entry init safepath.unpack($data, $format);
     def names as list of string init [];
@@ -176,7 +179,7 @@ export func fromArchive(data as bytes, format as string, bindings as map of stri
 # text builds a File from a template's lines, substituting placeholders. The
 # templates below are lists of raw single-quoted lines rather than one
 # double-quoted string, because a `{{` in a double-quoted string lexes as an
-# interpolation slot on jennifer >= 0.24; raw lines also keep the templates
+# interpolation slot; raw lines also keep the templates
 # readable, with no escaping at all.
 func text(path as string, lines as list of string, bindings as map of string to string) {
     def body as string init strings.join($lines, "\n") + "\n";
@@ -287,7 +290,7 @@ def const PUBLIC_TEMPLATE as list of string init [
  * @param bindings {map of string to string} the placeholder bindings (see `vars`)
  * @return {list of File} the frame files
  */
-export func builtin(bindings as map of string to string) {
+export func builtin(bindings as map of string to string) as list of File {
     return [
         text("main.j", MAIN_TEMPLATE, $bindings),
         text("config.toml", CONFIG_TEMPLATE, $bindings),

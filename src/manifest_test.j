@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for manifest.j. Run with:
 #
@@ -319,7 +319,7 @@ func testFindManifestRejectsBoth() {
 }
 
 # A scoped dependency key (@scope/deck) contains a "/", which must round-trip
-# through the toml/json pointer layer as a single key (regression).
+# through the toml/json pointer layer as a single key.
 func testScopedDependencyRoundTripToml() {
     def m as Manifest init empty("myapp", "0.1.0");
     $m = addDependency($m, "@jennifer/routeros", "^0.1.0");
@@ -520,7 +520,7 @@ func testRegistryKeysAreFoldedInEveryFormat() {
     }
 }
 
-# Two spellings of one scope used to both parse, and the first silently won.
+# Two spellings of one scope are refused, not parsed with the first silently winning.
 func testTwoRegistryKeysFoldingToOneScopeAreRefused() {
     testing.assertThrows("parseRegistryClashToml", "manifest");
     testing.assertThrows("parseRegistryClashYaml", "manifest");

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The jvc command-line logic: the manifest verbs (`init`, `add`, `remove`,
@@ -207,7 +207,7 @@ func argSpec(
  * @param sub {string} the first positional argument, the subcommand of `app`
  * @return {ArgSpec} what the command accepts
  */
-export func argSpecOf(command as string, sub as string) {
+export func argSpecOf(command as string, sub as string) as ArgSpec {
     def none as list of string init [];
     def tests as list of string init ["--dev", "--run-untrusted-tests", "--runtests"];
     if ($command == "init") {
@@ -353,7 +353,7 @@ func argRefusal(why as string, spec as ArgSpec) {
  * @param spec {ArgSpec} what the command accepts
  * @return {Parsed} the canonical argument vector and the positionals, or the refusal
  */
-export func parseArgs(args as list of string, at as int, spec as ArgSpec) {
+export func parseArgs(args as list of string, at as int, spec as ArgSpec) as Parsed {
     def out as list of string init [];
     def pos as list of string init [];
     def seen as map of string to bool init {};
@@ -528,7 +528,7 @@ export def struct Target {
 export func writeTarget(
     args as list of string,
     registries as list of manifest.Dependency,
-    name as string) {
+    name as string) as Target {
     def given as string init registryBase($args);
     def mapped as string init scopemap.registryFor($registries, $name, "");
     if ($mapped == "") {
@@ -572,7 +572,7 @@ export def const ENV_INSECURE as string init "JVC_INSECURE_HTTP";
  * @param base {string} the registry base URL
  * @return {string} the refusal, or ""
  */
-export func cleartextProblem(base as string) {
+export func cleartextProblem(base as string) as string {
     def malformed as string init manifestcheck.registryUrlProblem($base);
     if (not ($malformed == "")) {
         return "refusing to send credentials to \"" + $base + "\": " + $malformed;
@@ -656,7 +656,7 @@ func isLoopbackV4(host as string) {
  * @param given {string} the registry named by `--registry`, `$JVC_REGISTRY` or the default
  * @return {string} the refusal, or ""
  */
-export func unpinnedTokenProblem(mapped as string, given as string) {
+export func unpinnedTokenProblem(mapped as string, given as string) as string {
     if (strings.trim(os.getEnv(ciauth.ENV_TOKEN)) == "" or
         not (strings.trim(os.getEnv(ciauth.ENV_TOKEN_REGISTRY)) == "") or
         scopemap.sameRegistry($mapped, $given)) {
@@ -687,7 +687,7 @@ func scopeName(scope as string) {
  * @param base {string} the registry base URL
  * @return {Outcome} the claims, or why there are none to show
  */
-export func runWhoami(base as string) {
+export func runWhoami(base as string) as Outcome {
     def cred as Credential init readCredential($base);
     if ($cred.token == "") {
         return fail(notLoggedIn($base));
@@ -744,7 +744,7 @@ export func whoamiReport(
     base as string,
     cred as Credential,
     claims as registry.Claims,
-    now as int) {
+    now as int) as string {
     def out as string init $claims.login;
     if ($out == "") {
         $out = "(the token names no login)";
@@ -836,7 +836,7 @@ export def struct AppSource {
  * @param spec {string} the version constraint ("" for the newest)
  * @return {AppSource} the resolved repository, or why it could not be
  */
-export func resolveApp(base as string, given as string, spec as string) {
+export func resolveApp(base as string, given as string, spec as string) as AppSource {
     # Folded on the way in, as everywhere a name enters: the registry files its
     # records under the folded name.
     def name as string init deckname.fold($given);
@@ -1043,7 +1043,7 @@ export func publishSource(
     version as string,
     repoFlag as string,
     tagFlag as string,
-    remote as string) {
+    remote as string) as Source {
     def src as Source init localSource($dir, $version, $repoFlag, $tagFlag, $remote);
     if (not ($src.error == "")) {
         return $src;
@@ -1319,7 +1319,7 @@ func tagForVersion(dir as string, version as string) {
  * @param src {Source} the repository and tag to publish
  * @return {Outcome} what the registry recorded, or its refusal
  */
-export func publishToRegistry(base as string, src as Source) {
+export func publishToRegistry(base as string, src as Source) as Outcome {
     return sendPublish($base, $src).outcome;
 }
 
@@ -1440,7 +1440,7 @@ func noAuthorityAdvice(base as string) {
  * @param yanking {bool} true to withdraw, false to restore
  * @return {Outcome} what the registry recorded, or its refusal
  */
-export func runYank(base as string, name as string, version as string, yanking as bool) {
+export func runYank(base as string, name as string, version as string, yanking as bool) as Outcome {
     def verb as string init "unyank";
     if ($yanking) {
         $verb = "yank";
@@ -1526,7 +1526,7 @@ func unhandled() {
 
 # dispatchInstall routes install / sync and update / upgrade, split out of
 # `dispatch` to keep it inside the linter's statement limit. It refuses the
-# pre-0.3.0 `--runtests` before anything is resolved.
+# retired `--runtests` before anything is resolved.
 func dispatchInstall(command as string, args as list of string, pos as list of string) {
     if (not lists.contains(["install", "sync", "update", "upgrade"], $command)) {
         return unhandled();
@@ -1631,7 +1631,7 @@ func scopeConnection(base as string, feature as string) {
  * @param base {string} the registry base URL
  * @return {Outcome} the listing, or why it could not be read
  */
-export func runScopes(base as string) {
+export func runScopes(base as string) as Outcome {
     def api as registry.Negotiated init scopeConnection($base, "scopes");
     if (not $api.ok) {
         return fail($api.error);
@@ -1666,7 +1666,7 @@ export func runScopes(base as string) {
  * @param scope {string} the scope to claim, with or without the leading `@`
  * @return {Outcome} what the registry decided
  */
-export func runClaim(base as string, scope as string) {
+export func runClaim(base as string, scope as string) as Outcome {
     if (strings.trim($scope) == "") {
         return fail("usage: jvc claim <scope>");
     }
@@ -1712,7 +1712,7 @@ func claimedLine(reply as registry.ScopeReply) {
  * @param add {bool} true to add, false to remove
  * @return {Outcome} the scope's owners afterwards, or the refusal
  */
-export func runOwners(base as string, scope as string, subject as string, add as bool) {
+export func runOwners(base as string, scope as string, subject as string, add as bool) as Outcome {
     if (strings.trim($scope) == "" or strings.trim($subject) == "") {
         return fail("usage: jvc owners <scope> <subject> [--remove]");
     }
@@ -1808,7 +1808,7 @@ def const TRUST_USAGE as string init "usage: jvc trust <@scope/deck|@scope> <own
  * @param req {TrustRequest} the request as typed
  * @return {Outcome} the binding as recorded, or the refusal
  */
-export func runTrust(base as string, req as TrustRequest) {
+export func runTrust(base as string, req as TrustRequest) as Outcome {
     def prepared as Prepared init trustPrepared($req);
     if (not ($prepared.error == "")) {
         return fail($prepared.error);
@@ -2011,7 +2011,7 @@ export def struct Mapper {
  * @param fallback {string} the registry for unmapped scopes
  * @return {Mapper} a mapper that has spoken to nothing yet
  */
-export func newMapper(registries as list of manifest.Dependency, fallback as string) {
+export func newMapper(registries as list of manifest.Dependency, fallback as string) as Mapper {
     def agreed as map of string to string init {};
     def failed as map of string to string init {};
     return Mapper{registries: $registries, fallback: $fallback, agreed: $agreed, failed: $failed};
@@ -2028,7 +2028,7 @@ export func newMapper(registries as list of manifest.Dependency, fallback as str
  * @param name {string} the deck name
  * @return {Mapper} the mapper, now knowing that deck's registry
  */
-export func learn(mapper as Mapper, name as string) {
+export func learn(mapper as Mapper, name as string) as Mapper {
     def url as string init scopemap.registryFor($mapper.registries, $name, $mapper.fallback);
     if (maps.has($mapper.agreed, $url) or maps.has($mapper.failed, $url)) {
         return $mapper;
@@ -2054,7 +2054,7 @@ export func learn(mapper as Mapper, name as string) {
  * @param name {string} the deck name
  * @return {Mapped} where that deck comes from, or the negotiation failure
  */
-export func mapFor(mapper as Mapper, name as string) {
+export func mapFor(mapper as Mapper, name as string) as Mapped {
     def known as Mapper init learn($mapper, $name);
     def url as string init scopemap.registryFor($known.registries, $name, $known.fallback);
     if (maps.has($known.agreed, $url)) {
@@ -2069,7 +2069,7 @@ export func mapFor(mapper as Mapper, name as string) {
  * @param conflicts {list of string} the complaints from `lockRegistryConflicts`
  * @return {string} the report
  */
-export func registryConflictReport(conflicts as list of string) {
+export func registryConflictReport(conflicts as list of string) as string {
     def out as string init "the lockfile and the registry each deck now resolves at disagree:";
     for (def c in $conflicts) {
         $out = $out + "\n  " + $c;
@@ -2114,7 +2114,7 @@ func stampRegistry(cands as list of catalog.Candidate, url as string) {
 export func lockRegistryConflicts(
     locked as list of catalog.Candidate,
     registries as list of manifest.Dependency,
-    fallback as string) {
+    fallback as string) as list of string {
     def out as list of string init [];
     for (def c in $locked) {
         # Only a `[sources]` deck has no registry. A registry deck delivered as
@@ -2161,7 +2161,7 @@ def const CREDENTIALS_KIND as string init "credentials";
  * @return {string} the absolute path jvc reads and writes tokens at
  * @throws {Error} kind "credentials" when HOME, XDG_CONFIG_HOME and JVC_CREDENTIALS are all unset
  */
-export func credentialsPath() {
+export func credentialsPath() as string {
     def override as string init os.getEnv("JVC_CREDENTIALS");
     if (not ($override == "")) {
         return $override;
@@ -2205,7 +2205,7 @@ export def struct Credential {
  * @param base {string} the registry base URL
  * @return {Credential} the stored credential, empty when there is none
  */
-export func readCredential(base as string) {
+export func readCredential(base as string) as Credential {
     def empty as Credential init Credential{token: "", refresh: "", login: ""};
     def doc as json.Value init credentialsDoc(credentialsPath());
     def key as string init "/" + deckname.ptrEscape(credentialKey($base));
@@ -2233,7 +2233,7 @@ export func readCredential(base as string) {
  * @param cred {Credential} the credential to store; an empty token removes the entry
  * @return {string} the path written
  */
-export func writeCredential(base as string, cred as Credential) {
+export func writeCredential(base as string, cred as Credential) as string {
     def file as string init credentialsPath();
     def doc as json.Value init credentialsDoc($file);
     def legacy as string init "/" + deckname.ptrEscape($base);
@@ -2267,7 +2267,7 @@ export func writeCredential(base as string, cred as Credential) {
     fs.writeString($tmp, json.encodePretty($doc));
     # A file renamed over a file replaces it in one step (only a directory
     # destination is refused), so there is no moment with no credentials file:
-    # removing the old one first meant a failure in between lost every login.
+    # removing the old one first, a failure in between would lose every login.
     fs.rename($tmp, $file);
     return $file;
 }
@@ -2316,7 +2316,7 @@ func credentialsError(file as string, why as string) {
  * @param base {string} the registry base URL as given
  * @return {string} the normalised key
  */
-export func credentialKey(base as string) {
+export func credentialKey(base as string) as string {
     def url as string init strings.trim($base);
     while (strings.endsWith($url, "/")) {
         $url = $url[..len($url) - 1];
@@ -2385,7 +2385,7 @@ func respondent(resp as http.Response) {
  * @param auth {registry.Auth} the advertised auth block
  * @return {Outcome} ok with the refreshed login, or why the refresh was refused
  */
-export func refreshCredential(base as string, auth as registry.Auth) {
+export func refreshCredential(base as string, auth as registry.Auth) as Outcome {
     def cred as Credential init readCredential($base);
     if ($cred.refresh == "") {
         return fail("no refresh token held for " + $base);
@@ -2505,7 +2505,7 @@ export def struct Request {
  * @param token {string} the bearer token
  * @return {Reply} the status and body
  */
-export func postJson(req as Request, token as string) {
+export func postJson(req as Request, token as string) as Reply {
     def resp as http.Response init deadline.post(
         $req.url,
         "application/json",
@@ -2539,7 +2539,7 @@ export func postJson(req as Request, token as string) {
  * @param requestUrl {string} the URL about to be called
  * @return {ciauth.Grant} the authority, or an empty grant when there is none
  */
-export func grantFor(base as string, auth as registry.Auth, requestUrl as string) {
+export func grantFor(base as string, auth as registry.Auth, requestUrl as string) as ciauth.Grant {
     # A registry that names the CI providers it trusts is not sent another
     # provider's identity token: it would be refused as unrenewable, and the
     # search would stop there instead of reaching `$JVC_TOKEN`.
@@ -2602,7 +2602,11 @@ func isTrustedTarget(base as string, auth as registry.Auth, requestUrl as string
  * @param req {Request} the request to run
  * @return {Reply} the first reply, or the reply to the retry
  */
-export func withAuth(base as string, auth as registry.Auth, attempt as func, req as Request) {
+export func withAuth(
+    base as string,
+    auth as registry.Auth,
+    attempt as func,
+    req as Request) as Reply {
     def grant as ciauth.Grant init grantFor($base, $auth, $req.url);
     if (not ($grant.error == "")) {
         return brokenGrantReply($grant);
@@ -2674,7 +2678,7 @@ func staleGrantNote(grant as ciauth.Grant) {
  * @param base {string} the registry base URL
  * @return {string} the message
  */
-export func reloginAdvice(base as string) {
+export func reloginAdvice(base as string) as string {
     return "not authenticated at " + $base + "; run `jvc login`";
 }
 
@@ -2688,7 +2692,7 @@ export func reloginAdvice(base as string) {
  * @param detail {string} what the reply carried ("" when it carried nothing)
  * @return {string} the message
  */
-export func authFailure(base as string, detail as string) {
+export func authFailure(base as string, detail as string) as string {
     if (strings.trim($detail) == "") {
         return reloginAdvice($base);
     }
@@ -2722,7 +2726,7 @@ func authRefusal(base as string, detail as string) {
  * @param fatal {bool} true when the credential itself was refused
  * @return {string} the message
  */
-export func authOutcome(base as string, detail as string, fatal as bool) {
+export func authOutcome(base as string, detail as string, fatal as bool) as string {
     if ($fatal or strings.trim($detail) == "") {
         return authFailure($base, $detail);
     }
@@ -2754,7 +2758,7 @@ def const REFRESH_FAULT as string init " could not answer the refresh: ";
  * @param auth {registry.Auth} the advertised auth block
  * @return {string} the refusal, or "" when a flow jvc runs is on offer
  */
-export func loginRefusal(auth as registry.Auth) {
+export func loginRefusal(auth as registry.Auth) as string {
     if (not $auth.present) {
         return "this registry accepts no logins (it advertises no auth block)";
     }
@@ -2811,7 +2815,7 @@ export def const MAX_SERVER_FAULTS as int init 4;
  * @param retryAfter {int} the last reply's `Retry-After` seconds (0 when none)
  * @return {int} the interval to use next
  */
-export func nextInterval(current as int, slowDown as bool, retryAfter as int) {
+export func nextInterval(current as int, slowDown as bool, retryAfter as int) as int {
     def next as int init $current;
     if ($slowDown) {
         $next = $current * 2;
@@ -2832,7 +2836,7 @@ export func nextInterval(current as int, slowDown as bool, retryAfter as int) {
  * @param retryAfter {int} the `429`'s `Retry-After` seconds (0 when none)
  * @return {int} the seconds to wait, or -1
  */
-export func startRetryWait(retryAfter as int) {
+export func startRetryWait(retryAfter as int) as int {
     if ($retryAfter > MAX_POLL_INTERVAL) {
         return -1;
     }
@@ -2858,7 +2862,7 @@ export func startRetryWait(retryAfter as int) {
  * @param openBrowser {bool} false for `--no-browser`: print the URL only
  * @return {Outcome} what happened, with the account name on success
  */
-export func runLogin(base as string, openBrowser as bool) {
+export func runLogin(base as string, openBrowser as bool) as Outcome {
     # Before anything is sent: the device code, the token and the refresh token
     # all cross the wire in this flow.
     def cleartext as string init cleartextProblem($base);
@@ -3068,7 +3072,7 @@ export def const MAX_LOGIN_WAIT as int init 900;
  * @param expiresIn {int} the device code's lifetime in seconds
  * @return {int} the seconds to poll for
  */
-export func loginWindow(expiresIn as int) {
+export func loginWindow(expiresIn as int) as int {
     if ($expiresIn > MAX_LOGIN_WAIT) {
         return MAX_LOGIN_WAIT;
     }
@@ -3145,7 +3149,7 @@ func faultLine(detail as string, attempt as int) {
  * @param faults {int} how many consecutive faults were seen
  * @return {string} the failure message
  */
-export func serverFaultReport(base as string, detail as string, faults as int) {
+export func serverFaultReport(base as string, detail as string, faults as int) as string {
     def out as string init $base + " failed to complete the login " +
         convert.toString($faults) + " times in a row";
     if (not ($detail == "")) {
@@ -3183,7 +3187,7 @@ func finishLogin(base as string, reply as registry.TokenReply) {
  * @param base {string} the registry base URL
  * @return {Outcome} what was discarded
  */
-export func runLogout(base as string) {
+export func runLogout(base as string) as Outcome {
     def cred as Credential init readCredential($base);
     if ($cred.token == "") {
         return ok("no token held for " + $base);
@@ -3209,7 +3213,7 @@ export func runLogout(base as string) {
  * @param name {string} the new deck's name
  * @return {Outcome} the result to print
  */
-export func runInit(dir as string, name as string) {
+export func runInit(dir as string, name as string) as Outcome {
     def scoped as bool init deckname.isScoped(deckname.fold($name));
     if ($scoped and not isDeckName($name)) {
         return fail("not a valid deck name: " + $name + " (expected @scope/deck, " +
@@ -3354,7 +3358,7 @@ func scopedDepGuidance(name as string) {
  * @param name {string} the deck name
  * @return {bool} true when the name is safe to fetch and vendor
  */
-export func isDeckName(name as string) {
+export func isDeckName(name as string) as bool {
     return deckname.isScoped($name) and deckname.isValid($name);
 }
 
@@ -3397,7 +3401,7 @@ func constraintProblem(c as string) {
  * @param dev {bool} target the dev-requirements instead of the runtime ones
  * @return {Outcome} the result to print
  */
-export func runAdd(dir as string, name as string, constraint as string, dev as bool) {
+export func runAdd(dir as string, name as string, constraint as string, dev as bool) as Outcome {
     if ($name == "") {
         return fail("usage: jvc add <deck> [constraint] [--dev]");
     }
@@ -3455,7 +3459,7 @@ export func runAddFrom(
     baseUrl as string,
     name as string,
     constraint as string,
-    dev as bool) {
+    dev as bool) as Outcome {
     if (deckname.isScoped($name) and isDeckName($name) and not (locate($dir).path == "")) {
         def deck as string init deckname.fold($name);
         def m as manifest.Manifest init manifestOrEmpty($dir);
@@ -3497,7 +3501,7 @@ func movedRecordOf(mapper as Mapper, name as string) {
  */
 export func lockMovedWarnings(
     locked as list of catalog.Candidate,
-    moved as map of string to string) {
+    moved as map of string to string) as list of string {
     def out as list of string init [];
     if (len($moved) == 0) {
         return $out;
@@ -3528,7 +3532,7 @@ export func lockMovedWarnings(
 export func lockRecordMismatch(
     locked as catalog.Candidate,
     published as list of catalog.Candidate,
-    registryUrl as string) {
+    registryUrl as string) as string {
     def head as string init $locked.name + " " + $locked.version + ": ";
     def advice as string init "; if the registry is right, run `jvc update " + $locked.name +
         "` to lock what it publishes";
@@ -3631,7 +3635,7 @@ func lockMovedNotes(locked as list of catalog.Candidate, moved as map of string 
  * @param dev {bool} target the dev-requirements instead of the runtime ones
  * @return {Outcome} the result to print
  */
-export func runRemove(dir as string, name as string, dev as bool) {
+export func runRemove(dir as string, name as string, dev as bool) as Outcome {
     if ($name == "") {
         return fail("usage: jvc remove <deck> [--dev]");
     }
@@ -3694,7 +3698,7 @@ func urlsSection(urls as map of string to string) {
  * @param dir {string} the directory holding the manifest
  * @return {Outcome} the summary to print
  */
-export func runList(dir as string) {
+export func runList(dir as string) as Outcome {
     def loc as Located init locate($dir);
     if (not ($loc.error == "")) {
         return fail($loc.error);
@@ -3727,7 +3731,7 @@ export func runList(dir as string) {
  * @param constraint {string} the conflicting version range ("" -> "*")
  * @return {Outcome} the result to print
  */
-export func runConflict(dir as string, given as string, constraint as string) {
+export func runConflict(dir as string, given as string, constraint as string) as Outcome {
     if ($given == "") {
         return fail("usage: jvc conflict <deck> [constraint]");
     }
@@ -3769,7 +3773,7 @@ export func runConflict(dir as string, given as string, constraint as string) {
  * @param url {string} the git URL ("" removes the override)
  * @return {Outcome} the result to print
  */
-export func runSource(dir as string, given as string, url as string) {
+export func runSource(dir as string, given as string, url as string) as Outcome {
     if ($given == "") {
         return fail("usage: jvc source <deck> [git-url]");
     }
@@ -3817,7 +3821,7 @@ export func runSource(dir as string, given as string, url as string) {
  * @param url {string} the registry base URL, or "" to clear the mapping
  * @return {Outcome} what the mapping now says
  */
-export func runRegistry(dir as string, pattern as string, url as string) {
+export func runRegistry(dir as string, pattern as string, url as string) as Outcome {
     if ($pattern == "") {
         return fail("usage: jvc registry <scope|*> [url]\n" +
             "  a scope key is a scope name with a star for the deck half");
@@ -3918,7 +3922,7 @@ func shadowWarning(
  * @param constraint {string} the interpreter version range
  * @return {Outcome} the result to print
  */
-export func runEngine(dir as string, name as string, constraint as string) {
+export func runEngine(dir as string, name as string, constraint as string) as Outcome {
     def engine as string init $name;
     def range as string init $constraint;
     if ($engine == "") {
@@ -3969,7 +3973,7 @@ export func runEngine(dir as string, name as string, constraint as string) {
  * @return {string} the lockfile path
  * @throws {Error} kind "lock" when the lockfile is a symbolic link
  */
-export func writeLock(dir as string, resolved as list of catalog.Candidate) {
+export func writeLock(dir as string, resolved as list of catalog.Candidate) as string {
     def doc as json.Value init json.map();
     $doc = json.set($doc, "/lockfileVersion", 1);
     $doc = json.set($doc, "/decks", json.map());
@@ -4075,7 +4079,7 @@ func jsonStr(doc as json.Value, pointer as string) {
  * @return {Locked} the locked set
  * @throws {Error} a generic kind ("limit", ...) reached while reading it
  */
-export func readLock(dir as string) {
+export func readLock(dir as string) as Locked {
     def none as list of catalog.Candidate init [];
     def path as string init $dir + "/" + LOCK_FILE;
     if (not fs.exists($path)) {
@@ -4320,7 +4324,9 @@ func versionIn(index as map of string to string, name as string) {
  * @param locked {list of catalog.Candidate} the locked set
  * @return {string} the reason the lock is stale, or "" when it is usable
  */
-export func lockStaleReason(roots as map of string to string, locked as list of catalog.Candidate) {
+export func lockStaleReason(
+    roots as map of string to string,
+    locked as list of catalog.Candidate) as string {
     # A project with no requirements locks nothing, and that lock is current.
     if (len($locked) == 0) {
         if (len($roots) == 0) {
@@ -4370,7 +4376,7 @@ export func lockStaleReason(roots as map of string to string, locked as list of 
  */
 export func lockOrphanReason(
     roots as map of string to string,
-    locked as list of catalog.Candidate) {
+    locked as list of catalog.Candidate) as string {
     def reached as map of string to bool init reachableFrom($roots, $locked);
     for (def res in $locked) {
         if (not maps.has($reached, deckname.fold($res.name))) {
@@ -4431,7 +4437,7 @@ func onlyReachable(roots as map of string to string, set as list of catalog.Cand
  */
 export func sourceStaleReason(
     sources as list of manifest.Dependency,
-    locked as list of catalog.Candidate) {
+    locked as list of catalog.Candidate) as string {
     def wanted as map of string to string init {};
     for (def src in $sources) {
         $wanted[deckname.fold($src.name)] = $src.constraint;
@@ -4467,7 +4473,7 @@ func hexSha256(data as bytes) {
  * @param expected {string} the expected checksum ("", "<hex>", or "sha256:<hex>")
  * @return {bool} true when the checksum is absent or matches
  */
-export func checksumMatches(data as bytes, expected as string) {
+export func checksumMatches(data as bytes, expected as string) as bool {
     if ($expected == "") {
         return true;
     }
@@ -4496,7 +4502,7 @@ export func checksumMatches(data as bytes, expected as string) {
  * @param root {string} the archive's layout root ("" or `<w>/`)
  * @return {string} the in-deck path under src/, or "" when not under src/
  */
-export func srcSubpath(entryName as string, root as string) {
+export func srcSubpath(entryName as string, root as string) as string {
     def n as string init safepath.underRoot($entryName, $root);
     if (not strings.startsWith($n, "src/")) {
         return "";
@@ -4552,7 +4558,7 @@ export func installArchive(
     name as string,
     data as bytes,
     expected as string,
-    format as string) {
+    format as string) as VendorResult {
     def refused as string init archiveRefusal($dir, $name, $data, $expected);
     if (not ($refused == "")) {
         return vendorFailed($refused);
@@ -4777,7 +4783,7 @@ export def struct Fetched {
  * @throws {Error} on a transport failure, a `tar.gz` with no checksum, a
  *     registry URL that is not http(s), or an unsupported delivery kind
  */
-export func fetchArchive(res as catalog.Candidate) {
+export func fetchArchive(res as catalog.Candidate) as Fetched {
     if ($res.kind == "git") {
         # A registry's git record is cloned from the network, never from this
         # machine: `/home/me/private-repo` or `file://` would have jvc vendor
@@ -4938,7 +4944,7 @@ export func writeProjectBins(
     dir as string,
     binDir as string,
     decks as list of catalog.Candidate,
-    bins as map of string to string) {
+    bins as map of string to string) as list of string {
     def out as list of string init [];
     def linked as string init linkRefusal($dir, $binDir);
     if (not ($linked == "")) {
@@ -5002,7 +5008,7 @@ export func shadowingCommands(
     binDir as string,
     decks as list of catalog.Candidate,
     bins as map of string to string,
-    direct as list of string) {
+    direct as list of string) as list of string {
     def out as list of string init [];
     def asked as map of string to bool init {};
     for (def name in $direct) {
@@ -5080,7 +5086,7 @@ export func pruneVendor(
     dir as string,
     binDir as string,
     before as list of catalog.Candidate,
-    after as list of catalog.Candidate) {
+    after as list of catalog.Candidate) as list of string {
     def keep as map of string to bool init {};
     for (def res in $after) {
         $keep[deckname.fold($res.name)] = true;
@@ -5164,7 +5170,7 @@ func isShimInto(p as string, marker as string) {
  * @param constraint {string} the version constraint ("" -> "*")
  * @return {Outcome} the resolution, or a not-found / unreachable failure
  */
-export func runQuery(baseUrl as string, given as string, constraint as string) {
+export func runQuery(baseUrl as string, given as string, constraint as string) as Outcome {
     if ($given == "") {
         return fail("usage: jvc query <deck> [constraint]");
     }
@@ -5277,7 +5283,7 @@ func resolveFailed(message as string) {
  * @param client {registry.Client} the repository client
  * @return {registry.Negotiated} the agreed version and base path, or why not
  */
-export func agreeApi(client as registry.Client) {
+export func agreeApi(client as registry.Client) as registry.Negotiated {
     def found as registry.Discovery init registry.legacyDiscovery();
     try {
         $found = registry.discover($client);
@@ -5361,7 +5367,7 @@ func fetchInto(
  * @param skipped {list of string} the skipped tags with reasons (`gitsource.Fetch.skipped`)
  * @return {string} the failure message
  */
-export func noGitRelease(name as string, url as string, skipped as list of string) {
+export func noGitRelease(name as string, url as string, skipped as list of string) as string {
     def head as string init $name + " has no released version at " + $url;
     if (len($skipped) == 0) {
         return $head + " (that repository has no SemVer tags)";
@@ -5377,7 +5383,7 @@ export func noGitRelease(name as string, url as string, skipped as list of strin
  * @param target {string} the deck it moved to
  * @return {string} the message
  */
-export func movedMessage(name as string, target as string) {
+export func movedMessage(name as string, target as string) as string {
     return $name + " moved to " + $target + "; change the [decks] entry and the imports (`" +
         $target + "/`)";
 }
@@ -5391,7 +5397,7 @@ export func movedMessage(name as string, target as string) {
  * @param dependents {list of string} the decks requiring it, as `dependentsOf` names them
  * @return {string} the message
  */
-export func movedRefusal(name as string, target as string, dependents as list of string) {
+export func movedRefusal(name as string, target as string, dependents as list of string) as string {
     if (len($dependents) == 0) {
         return movedMessage($name, $target);
     }
@@ -5407,7 +5413,7 @@ export func movedRefusal(name as string, target as string, dependents as list of
  * @param name {string} the required deck (folded)
  * @return {list of string} the requiring versions, empty for a deck nobody requires
  */
-export func dependentsOf(cat as catalog.Catalog, name as string) {
+export func dependentsOf(cat as catalog.Catalog, name as string) as list of string {
     def seen as map of string to bool init {};
     for (def e in $cat.entries) {
         for (def dep in $e.requires) {
@@ -5448,7 +5454,7 @@ export func resolveRoots(
     seed as catalog.Catalog,
     roots as map of string to string,
     sources as list of manifest.Dependency,
-    target as resolver.Target) {
+    target as resolver.Target) as Resolved {
     def cat as catalog.Catalog init $seed;
     def fetched as map of string to bool init {};
     for (def round as int init 0; $round < MAX_FETCH_ROUNDS; $round = $round + 1) {
@@ -5566,8 +5572,8 @@ func unscopedRoot(roots as map of string to string) {
     return "";
 }
 
-# The flag before 0.3.0. It is refused rather than read as the new one: its name
-# did not say that it runs every dependency's code on this machine.
+# The retired name of the flag. It is refused rather than read as the new one:
+# it does not say that it runs every dependency's code on this machine.
 def const RUNTESTS_RENAMED as string init
     "--runtests is now --run-untrusted-tests: it runs the test code of every " +
     "deck being installed on this machine, as you, with your file access";
@@ -5658,8 +5664,8 @@ func applySet(
         $report = $report + "\n        " + $line;
     }
     # The lock is written before anything is pruned: `vendor/` now holds the
-    # new set, and a prune that failed half way used to leave it there under
-    # the old lock. Pruning is tidying, so it reports rather than throws.
+    # new set, and a prune that failed half way would otherwise leave it there
+    # under the old lock. Pruning is tidying, so it reports rather than throws.
     def before as list of catalog.Candidate init readLock($dir).decks;
     def lock as string init writeLock($dir, $resolved);
     for (def line in pruneVendor($dir, binDirOf($m), $before, $resolved)) {
@@ -5687,7 +5693,7 @@ func applySet(
  * @param binDir {string} the project's bin directory, relative to dir
  * @return {string} why the project is refused, or "" when no link is in the way
  */
-export func projectLinkProblem(dir as string, binDir as string) {
+export func projectLinkProblem(dir as string, binDir as string) as string {
     for (def rel in [VENDOR_DIR, $binDir, LOCK_FILE]) {
         def why as string init linkRefusal($dir, $rel);
         if (not ($why == "")) {
@@ -5729,7 +5735,11 @@ func linkRefusal(dir as string, rel as string) {
  * @param runTests {bool} also run each installed deck's own overlays here
  * @return {Outcome} a report of what was installed, or a failure
  */
-export func runInstall(dir as string, baseUrl as string, includeDev as bool, runTests as bool) {
+export func runInstall(
+    dir as string,
+    baseUrl as string,
+    includeDev as bool,
+    runTests as bool) as Outcome {
     def loc as Located init locate($dir);
     if (not ($loc.error == "")) {
         return fail($loc.error);
@@ -5907,7 +5917,7 @@ export func runUpdate(
     baseUrl as string,
     includeDev as bool,
     only as list of string,
-    runTests as bool) {
+    runTests as bool) as Outcome {
     def loc as Located init locate($dir);
     if (not ($loc.error == "")) {
         return fail($loc.error);
@@ -6272,7 +6282,7 @@ export func runNew(
     deck as string,
     constraint as string,
     sourceUrl as string,
-    baseUrl as string) {
+    baseUrl as string) as Outcome {
     if ($name == "" or $deck == "") {
         return fail("usage: jvc new <name> --from <@scope/deck> [--version C] [--source URL]");
     }
@@ -6615,7 +6625,7 @@ export func runAppInstall(
     commit as string,
     command as string,
     scope as string,
-    baseUrl as string) {
+    baseUrl as string) as Outcome {
     if ($url == "") {
         return fail(appUsage());
     }
@@ -6676,7 +6686,7 @@ func onPathNote(loc as app.Locations) {
  * @param baseUrl {string} the repository base URL, for the apps' own decks
  * @return {Outcome} a report of what moved
  */
-export func runAppUpdate(names as list of string, scope as string, baseUrl as string) {
+export func runAppUpdate(names as list of string, scope as string, baseUrl as string) as Outcome {
     def loc as app.Locations init app.locations($scope, ".");
     def known as list of app.Record init app.installed($loc);
     if (len($known) == 0) {
@@ -6747,7 +6757,7 @@ func appVersionOf(r as app.Record) {
  * @param realPath {string} the resolved path of the running command
  * @return {bool} true when a package manager, not jvc, owns that path
  */
-export func isOsManaged(realPath as string) {
+export func isOsManaged(realPath as string) as bool {
     if ($realPath == "") {
         return false;
     }
@@ -6770,7 +6780,7 @@ export func isOsManaged(realPath as string) {
  * @param binDir {string} the directory the new command was written into
  * @return {string} the warning text
  */
-export func packagedJvcWarning(running as string, binDir as string) {
+export func packagedJvcWarning(running as string, binDir as string) as string {
     return "warning: the jvc you just ran is " + $running + ", which your " +
         "system package manager owns.\n" +
         "  That copy has not been replaced. jvc has installed a second one and " +
@@ -6845,7 +6855,7 @@ func appLinkProblem(projectDir as string, scope as string, sub as string) {
  * @param pos {list of string} the positional arguments after `app`
  * @return {Outcome} the subcommand's result
  */
-export func runApp(args as list of string, pos as list of string) {
+export func runApp(args as list of string, pos as list of string) as Outcome {
     def sub as string init posAt($pos, 0);
     def scope as string init flagValue($args, "--scope");
     if ($scope == "" and hasFlag($args, "--system")) {
@@ -6912,7 +6922,7 @@ export func runPublish(
     base as string,
     repoFlag as string,
     tagFlag as string,
-    remote as string) {
+    remote as string) as Outcome {
     # The gate first, and on its own: it is the only step that inspects the code.
     def gate as publish.Result init publish.check($dir, $runChecks);
     if (not $gate.ok) {
@@ -6982,7 +6992,7 @@ export func runPack(
     url as string,
     outDir as string,
     runChecks as bool,
-    showOperator as bool) {
+    showOperator as bool) as Outcome {
     def gate as publish.Result init publish.check($dir, $runChecks);
     if (not $gate.ok) {
         return Outcome{ok: false, message: $gate.message};
@@ -7004,7 +7014,7 @@ export func runPack(
  * @param showCommand {bool} whether the reader is the repository's operator
  * @return {string} the report to print
  */
-export func packagedAdvice(r as publish.Result, showCommand as bool) {
+export func packagedAdvice(r as publish.Result, showCommand as bool) as string {
     if ($showCommand and not ($r.operatorCommand == "")) {
         return $r.message +
             "\n\nto register it, host the tarball at your URL and run, " +
@@ -7047,7 +7057,7 @@ func runningVersion() {
  * is checked, not the ranges (`unknownVersionNote` says so).
  * @return {resolver.Target} the interpreter installs are for
  */
-export func targetInterpreter() {
+export func targetInterpreter() as resolver.Target {
     def override as string init os.getEnv("JVC_JENNIFER");
     def engine as string init runningEngine();
     def version as string init runningVersion();
@@ -7075,7 +7085,7 @@ func knownTarget(engine as string, version as string) {
  * @param target {resolver.Target} the interpreter installs are for
  * @return {string} the note, or ""
  */
-export func unknownVersionNote(target as resolver.Target) {
+export func unknownVersionNote(target as resolver.Target) as string {
     if (not ($target.version == "")) {
         return "";
     }
@@ -7103,7 +7113,7 @@ export func unknownVersionNote(target as resolver.Target) {
 export func engineSatisfied(
     engines as list of manifest.Dependency,
     engineName as string,
-    engineVersion as string) {
+    engineVersion as string) as Outcome {
     if (len($engines) == 0) {
         return ok("no engine restriction (runs on any Jennifer)");
     }
@@ -7151,7 +7161,9 @@ export func engineSatisfied(
  * @param target {resolver.Target} the interpreter installs are for
  * @return {list of string} the refusals, empty when every pin can run
  */
-export func lockEngineProblems(locked as list of catalog.Candidate, target as resolver.Target) {
+export func lockEngineProblems(
+    locked as list of catalog.Candidate,
+    target as resolver.Target) as list of string {
     def out as list of string init [];
     for (def res in $locked) {
         if (enginerange.runsOn($res.engines, $target.engine, $target.version)) {
@@ -7189,7 +7201,7 @@ export func lockEngineProblems(locked as list of catalog.Candidate, target as re
 export func checkGraphEngines(
     resolved as list of catalog.Candidate,
     engineName as string,
-    engineVersion as string) {
+    engineVersion as string) as Outcome {
     for (def res in $resolved) {
         def engines as list of manifest.Dependency init [];
         for (def name in $res.engines) {
@@ -7215,7 +7227,7 @@ export func checkGraphEngines(
  */
 export func checkConflicts(
     conflicts as list of manifest.Dependency,
-    resolved as list of catalog.Candidate) {
+    resolved as list of catalog.Candidate) as list of string {
     def hits as list of string init [];
     for (def res in $resolved) {
         if (manifest.depListHas($conflicts, $res.name)) {
@@ -7242,7 +7254,9 @@ export func checkConflicts(
  * @param available {list of string} the build's capability set (`meta.CAPABILITIES`)
  * @return {list of string} one warning per deck the build cannot satisfy
  */
-export func capabilityWarnings(resolved as list of catalog.Candidate, available as list of string) {
+export func capabilityWarnings(
+    resolved as list of catalog.Candidate,
+    available as list of string) as list of string {
     def out as list of string init [];
     for (def res in $resolved) {
         def gaps as list of string init pragma.missing($res.capabilities, $available);
@@ -7260,7 +7274,7 @@ export func capabilityWarnings(resolved as list of catalog.Candidate, available 
  * @param dir {string} the directory holding the manifest
  * @return {Outcome} the engine check result
  */
-export func runCheck(dir as string) {
+export func runCheck(dir as string) as Outcome {
     def loc as Located init locate($dir);
     if (not ($loc.error == "")) {
         return fail($loc.error);
@@ -7301,7 +7315,7 @@ func selfPath(argv0 as string) {
  * @param store {string} the app store this user installs into
  * @return {string} a short label for the `installed:` line, or "" when unknown
  */
-export func channelOf(running as string, store as string) {
+export func channelOf(running as string, store as string) as string {
     if ($running == "") {
         return "";
     }
@@ -7327,7 +7341,7 @@ export func channelOf(running as string, store as string) {
  * @param argv0 {string} the invocation path (`os.ARGS[0]`)
  * @return {Outcome} the version report
  */
-export func runVersion(argv0 as string) {
+export func runVersion(argv0 as string) as Outcome {
     def out as string init "jvc " + VERSION;
     def running as string init selfPath($argv0);
     if (not ($running == "")) {
@@ -7421,7 +7435,7 @@ func helpText() {
  * @param args {list of string} the argument vector (os.ARGS)
  * @return {Outcome} the verb's result
  */
-export func dispatch(args as list of string) {
+export func dispatch(args as list of string) as Outcome {
     def at as int init verbAt($args);
     def command as string init "help";
     if ($at < len($args)) {
@@ -7547,7 +7561,7 @@ func dispatchParsed(args as list of string, command as string, pos as list of st
  * @param text {string} the text to print
  * @return {string} the text with control characters replaced
  */
-export func terminalSafe(text as string) {
+export func terminalSafe(text as string) as string {
     return regex.replace('[\x00-\x08\x0b-\x1f\x7f-\x{9f}]', $text, "?");
 }
 
@@ -7567,7 +7581,7 @@ func say(text as string) {
  * @param args {list of string} the argument vector (os.ARGS)
  * @return {int} the exit code
  */
-export func main(args as list of string) {
+export func main(args as list of string) as int {
     def outcome as Outcome init fail("");
     try {
         $outcome = dispatch($args);

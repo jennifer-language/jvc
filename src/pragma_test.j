@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for pragma.j: reading the interpreter's read-time guard
 # headers. Every case here was checked against the real interpreter first, so
@@ -136,7 +136,7 @@ func testCapabilityAfterADocblock() {
     testing.assertEqual($caps[0], "net");
 }
 
-# Block comments nest exactly as in the lexer (as of 0.24.0-dev+126), and the
+# Block comments nest exactly as in the lexer, and the
 # rest of a line is read once every level has closed. The cases are the
 # interpreter's own (`reqcheck_test.go`, TestHeaderNestedBlockComments).
 func testBlockCommentsNestLikeTheLexer() {
@@ -173,7 +173,7 @@ func testASlashStarSlashOpensAComment() {
 }
 
 # A leading BOM is skipped, as the lexer strips it (the interpreter honours the
-# pragmas after one as of 0.24.0-dev+126; jvc always did).
+# pragmas after one).
 func testALeadingBomIsSkipped() {
     def caps as list of string init capabilities("\uFEFF" +
         src(['# pragma-jennifer-capability: net', 'use io;']));
@@ -313,7 +313,7 @@ func testADepthStillOpenIsCarried() {
     testing.assertEqual($at.depth, 2);
 }
 
-# The scan used to step one character at a time through `strings.substring`,
+# A scan stepping one character at a time through `strings.substring` would be
 # quadratic in the line: a 50 KB one-line comment took about three seconds.
 func testAVeryLongOneLineCommentIsScanned() {
     def body as string init "/* " + strings.replicate("ab", 100000) + " */";

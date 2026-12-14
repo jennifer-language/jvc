@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for gitsource.j. These build a throwaway git repository in a
 # temp directory and read it back as deck candidates, so they exercise the real
@@ -775,8 +775,8 @@ func interpreter() {
 
 # --- refreshing a mirror -----------------------------------------------------
 
-# A tag moved upstream used to wedge the mirror: every later refresh was
-# refused with "would clobber existing tag", and --quiet left no reason.
+# A tag moved upstream must not wedge the mirror, every later refresh refused
+# with "would clobber existing tag" and --quiet leaving no reason.
 func testAMovedTagIsFollowedOnRefresh() {
     def repo as string init fixture("movedtag");
     def cache as string init freshCache("movedtag");
@@ -916,7 +916,7 @@ func testRequirementNamesAreFolded() {
 
 # --- the archive's temp file -------------------------------------------------
 
-# A failed `git archive` used to leave its temp tar behind.
+# A failed `git archive` leaves no temp tar behind.
 func testAFailedArchiveLeavesNoTempFile() {
     def tmp as string init freshCache("archtmp");
     fs.mkdirAll($tmp);
@@ -939,7 +939,7 @@ func testAFailedArchiveLeavesNoTempFile() {
     fs.removeAll($tmp);
 }
 
-# --- audit regressions --------------------------------------------------------
+# --- tag, name and cache edge cases --------------------------------------------
 
 # newRepo makes an empty repository under the temp directory for a test.
 func newRepo(label as string) {
@@ -951,7 +951,7 @@ func newRepo(label as string) {
 }
 
 # A tag's deck.toml spelling its own name in mixed case still names the deck the
-# folded [sources] key asks for; the comparison used to be raw against folded.
+# folded [sources] key asks for; the comparison is folded against folded.
 func testAMixedCaseNameInTheTagStillMatches() {
     def repo as string init newRepo("mixedname");
     commitTag($repo, "@Acme/Beta", "1.0.0", "v1.0.0", "");
@@ -962,7 +962,7 @@ func testAMixedCaseNameInTheTagStillMatches() {
     fs.removeAll($repo);
 }
 
-# A version tag on a tree peels to no commit. It used to fail the whole deck;
+# A version tag on a tree peels to no commit. It does not fail the whole deck;
 # like a tag with no manifest, it is skipped.
 func testAVersionTagThatIsNoCommitIsSkipped() {
     def repo as string init fixture("treetag");
@@ -1064,7 +1064,7 @@ func testACommitIdIsFortyOrSixtyFourHexDigits() {
 }
 
 # A repository created with `--object-format=sha256` has 64-digit ids; every
-# version used to read as "not pinned to a commit".
+# version is still pinned to a commit.
 func testASha256RepositoryIsASource() {
     def dir as string init scratchRoot() + "/jvc_git_sha256";
     fs.removeAll($dir);

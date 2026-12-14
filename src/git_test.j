@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for git.j: the pure command builders and tag handling. The
 # calls that invoke git (`run` / `isAvailable`) are exercised end to end by
@@ -107,9 +107,9 @@ func testFetchPrunesDeletedTags() {
     testing.assertTrue(hasArg($argv, "--prune-tags"));
 }
 
-# A tag moved upstream used to be refused ("would clobber existing tag") on
-# every refresh from then on, silently under --quiet. The forced refspec
-# follows the move; the commit pin is what protects an install.
+# Without a forced refspec a tag moved upstream is refused ("would clobber
+# existing tag") on every refresh from then on, silently under --quiet. The
+# forced refspec follows the move; the commit pin is what protects an install.
 func testFetchForcesTagsAndIsNotQuiet() {
     def argv as list of string init fetchArgv("/cache/r");
     testing.assertTrue(hasArg($argv, "+refs/tags/*:refs/tags/*"));

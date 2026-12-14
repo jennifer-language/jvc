@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The registry client: discovery and version negotiation, deck metadata
@@ -143,7 +143,7 @@ export def const FLOW_AUTHCODE as string init "authcode";
  * distinguishes "no logins here" from "logins I could not parse".
  * @return {Auth} an absent auth block
  */
-export func noAuth() {
+export func noAuth() as Auth {
     def none as list of string init [];
     def noProviders as list of string init [];
     return Auth{
@@ -171,7 +171,7 @@ export func noAuth() {
  * @param auth {Auth} the advertised auth block
  * @return {bool} true when trusted publishing can be attempted
  */
-export func offersTrustedPublishing(auth as Auth) {
+export func offersTrustedPublishing(auth as Auth) as bool {
     return not ($auth.trustedUrl == "") and not ($auth.trustedAudience == "");
 }
 
@@ -237,7 +237,7 @@ func hexByte(n as int) {
  * @param s {string} the raw component text
  * @return {string} the percent-encoded component
  */
-export func percentEncode(s as string) {
+export func percentEncode(s as string) as string {
     # Pieces appended in place and joined once, rather than a string rebuilt
     # per character.
     def out as list of string init [];
@@ -267,7 +267,7 @@ func trimTrailingSlash(url as string) {
  * @param baseUrl {string} the repository base URL
  * @return {Client} the client handle
  */
-export func newClient(baseUrl as string) {
+export func newClient(baseUrl as string) as Client {
     return Client{baseUrl: trimTrailingSlash($baseUrl)};
 }
 
@@ -280,7 +280,7 @@ export func newClient(baseUrl as string) {
  * @param constraint {string} the version constraint
  * @return {string} the absolute resolve URL
  */
-export func resolveUrl(baseUrl as string, name as string, constraint as string) {
+export func resolveUrl(baseUrl as string, name as string, constraint as string) as string {
     $name = deckname.fold($name);
     return $baseUrl + "/resolve?name=" + percentEncode($name) +
         "&constraint=" + percentEncode($constraint);
@@ -294,7 +294,7 @@ export func resolveUrl(baseUrl as string, name as string, constraint as string) 
  * @param basePath {string} the negotiated base path ("" for a legacy registry)
  * @return {string} the prefix to build request URLs from
  */
-export func apiRoot(client as Client, basePath as string) {
+export func apiRoot(client as Client, basePath as string) as string {
     return $client.baseUrl + $basePath;
 }
 
@@ -321,7 +321,7 @@ func strOr(doc as json.Value, pointer as string) {
  * @return {Resolution} the parsed resolution
  * @throws {Error} when the body is not valid JSON
  */
-export func parseResolution(body as string) {
+export func parseResolution(body as string) as Resolution {
     def doc as json.Value init json.decode($body);
     def found as bool init false;
     if (json.has($doc, "/found")) {
@@ -354,7 +354,7 @@ export func parseResolution(body as string) {
  * @return {string} the folded deck name, or ""
  * @throws {Error} kind `registry` when the member is not a valid deck name
  */
-export func movedField(doc as json.Value) {
+export func movedField(doc as json.Value) as string {
     if (not json.has($doc, "/movedTo")) {
         return "";
     }
@@ -384,7 +384,7 @@ export func movedField(doc as json.Value) {
  * @param name {string} the deck name
  * @return {string} the absolute deck URL
  */
-export func deckUrl(baseUrl as string, name as string) {
+export func deckUrl(baseUrl as string, name as string) as string {
     $name = deckname.fold($name);
     return $baseUrl + "/deck?name=" + percentEncode($name);
 }
@@ -484,7 +484,7 @@ func capMap(m as map of string to string, keyWhat as string, valueWhat as string
  * @return {list of catalog.Candidate} the deck's candidate versions
  * @throws {Error} when the body is not valid JSON; kind "limit" past a cap
  */
-export func parseDeckDoc(body as string) {
+export func parseDeckDoc(body as string) as list of catalog.Candidate {
     def doc as json.Value init json.decode($body);
     def out as list of catalog.Candidate init [];
     if (not json.has($doc, "/versions")) {
@@ -552,7 +552,7 @@ export def struct DeckRecord {
  * @throws {Error} when the body is not valid JSON, or kind `registry` when the
  *     move record names no valid deck
  */
-export func parseDeckRecord(body as string) {
+export func parseDeckRecord(body as string) as DeckRecord {
     return DeckRecord{candidates: parseDeckDoc($body), movedTo: movedField(json.decode($body))};
 }
 
@@ -566,7 +566,7 @@ export func parseDeckRecord(body as string) {
  * @return {DeckRecord} the record (no candidates and no move when unknown)
  * @throws {Error} on a transport failure or an unparseable body
  */
-export func fetchDeckRecord(client as Client, name as string, basePath as string) {
+export func fetchDeckRecord(client as Client, name as string, basePath as string) as DeckRecord {
     def headers as map of string to string init about.headers();
     def resp as http.Response init deadline.get(
         deckUrl(apiRoot($client, $basePath), $name),
@@ -593,7 +593,10 @@ export func fetchDeckRecord(client as Client, name as string, basePath as string
  * @return {list of catalog.Candidate} the deck's candidate versions (empty when unknown)
  * @throws {Error} on a transport failure or an unparseable body
  */
-export func fetchDeck(client as Client, name as string, basePath as string) {
+export func fetchDeck(
+    client as Client,
+    name as string,
+    basePath as string) as list of catalog.Candidate {
     return fetchDeckRecord($client, $name, $basePath).candidates;
 }
 
@@ -624,7 +627,11 @@ func requireSuccess(resp as http.Response, what as string) {
  * @throws {Error} kind `registry` on a status other than a 2xx or the
  *     not-found `404`; otherwise on a transport failure or an unparseable body
  */
-export func resolve(client as Client, name as string, constraint as string, basePath as string) {
+export func resolve(
+    client as Client,
+    name as string,
+    constraint as string,
+    basePath as string) as Resolution {
     def headers as map of string to string init about.headers();
     def url as string init resolveUrl(apiRoot($client, $basePath), $name, $constraint);
     return resolutionOf(deadline.get($url, $headers, deadline.METADATA_SECONDS), $name);
@@ -648,7 +655,7 @@ func resolutionOf(resp as http.Response, name as string) {
  * @return {http.Response} the fetch response
  * @throws {Error} on a transport failure
  */
-export func fetch(url as string) {
+export func fetch(url as string) as http.Response {
     def headers as map of string to string init about.headers();
     return deadline.get($url, $headers, deadline.METADATA_SECONDS);
 }
@@ -672,7 +679,7 @@ func jsonObject(pairs as list of string) {
  * @param baseUrl {string} the repository base URL
  * @return {string} the discovery URL
  */
-export func discoveryUrl(baseUrl as string) {
+export func discoveryUrl(baseUrl as string) as string {
     return trimTrailingSlash($baseUrl) + DISCOVERY_PATH;
 }
 
@@ -683,7 +690,7 @@ export func discoveryUrl(baseUrl as string) {
  * @return {Discovery} the parsed document
  * @throws {Error} when the body is not valid JSON
  */
-export func parseDiscovery(body as string) {
+export func parseDiscovery(body as string) as Discovery {
     def doc as json.Value init json.decode($body);
     # A field of the wrong type is the registry's mistake, and reported as one
     # naming the document, not as the decoder's bare "json.asInt: node is a
@@ -817,7 +824,7 @@ func trustedProviders(doc as json.Value) {
  * the discovery document working rather than failing mysteriously.
  * @return {Discovery} the assumed document
  */
-export func legacyDiscovery() {
+export func legacyDiscovery() as Discovery {
     def mounts as list of ApiVersion init [
         ApiVersion{version: 1, basePath: "", deprecated: false, sunset: ""}
     ];
@@ -839,7 +846,7 @@ export func legacyDiscovery() {
  * @param name {string} the feature name, e.g. "publish"
  * @return {bool} true when the registry offers it
  */
-export func hasFeature(d as Discovery, name as string) {
+export func hasFeature(d as Discovery, name as string) as bool {
     return lists.contains($d.features, $name);
 }
 
@@ -850,7 +857,7 @@ export func hasFeature(d as Discovery, name as string) {
  * @param name {string} the feature name, e.g. "resolve"
  * @return {bool} true when the registry offers it
  */
-export func offers(n as Negotiated, name as string) {
+export func offers(n as Negotiated, name as string) as bool {
     return lists.contains($n.features, $name);
 }
 
@@ -888,7 +895,7 @@ func describeVersions(apis as list of ApiVersion) {
  * @param supported {list of int} the major versions this client speaks
  * @return {Negotiated} the chosen version, or why none could be chosen
  */
-export func negotiate(d as Discovery, supported as list of int) {
+export func negotiate(d as Discovery, supported as list of int) as Negotiated {
     def best as int init 0;
     for (def entry in $d.apis) {
         if (lists.contains($supported, $entry.version) and $entry.version > $best) {
@@ -962,7 +969,7 @@ export func negotiate(d as Discovery, supported as list of int) {
  * @param why {string} the transport error
  * @return {Negotiated} a failed negotiation naming both
  */
-export func unreachable(baseUrl as string, why as string) {
+export func unreachable(baseUrl as string, why as string) as Negotiated {
     def none as list of string init [];
     return Negotiated{
         ok: false,
@@ -985,7 +992,7 @@ export func unreachable(baseUrl as string, why as string) {
  * @param feature {string} the feature it does not offer
  * @return {Negotiated} a failed negotiation naming the feature
  */
-export func lacksFeature(baseUrl as string, feature as string) {
+export func lacksFeature(baseUrl as string, feature as string) as Negotiated {
     def none as list of string init [];
     return Negotiated{
         ok: false,
@@ -1006,7 +1013,7 @@ export func lacksFeature(baseUrl as string, feature as string) {
  * @return {Discovery} the document, or the legacy assumption
  * @throws {Error} on a transport failure or an unparseable body
  */
-export func discover(client as Client) {
+export func discover(client as Client) as Discovery {
     def headers as map of string to string init about.headers();
     def resp as http.Response init deadline.get(
         discoveryUrl($client.baseUrl),
@@ -1025,7 +1032,7 @@ export func discover(client as Client) {
  * Return the API major versions this build of jvc speaks.
  * @return {list of int} the supported majors
  */
-export func supportedVersions() {
+export func supportedVersions() as list of int {
     return API_VERSIONS;
 }
 
@@ -1188,7 +1195,7 @@ func cleanText(text as string) {
 
 # intOr reads an integer field at pointer, or a fallback when it is absent or
 # not a number. A float is truncated: JSON has one number type, and a JWT's
-# `"exp": 1790000000.0` is the same instant, which once broke `jvc whoami`.
+# `"exp": 1790000000.0` is the same instant.
 # Never throws, since some callers run after a token was issued, where a throw
 # would lose it.
 func intOr(doc as json.Value, pointer as string, fallback as int) {
@@ -1211,7 +1218,7 @@ func intOr(doc as json.Value, pointer as string, fallback as int) {
  * @return {DeviceStart} the parsed start, with spec defaults for absent terms
  * @throws {Error} when the body is not valid JSON
  */
-export func parseDeviceStart(body as string) {
+export func parseDeviceStart(body as string) as DeviceStart {
     def doc as json.Value init json.decode($body);
     return DeviceStart{
         deviceCode: strOr($doc, "/deviceCode"),
@@ -1262,7 +1269,7 @@ export def const RETRY_AFTER_MAX as int init 999999;
  * @param resp {http.Response} the response
  * @return {int} the seconds to wait, or 0 when the response names none
  */
-export func retryAfterOf(resp as http.Response) {
+export func retryAfterOf(resp as http.Response) as int {
     if (not maps.has($resp.headers, "retry-after")) {
         return 0;
     }
@@ -1343,7 +1350,7 @@ func refusedReply(detail as string, error as string) {
  * @param body {string} the response body (only read when the status says to)
  * @return {TokenReply} what the client should do next
  */
-export func parseTokenReply(status as int, body as string) {
+export func parseTokenReply(status as int, body as string) as TokenReply {
     if ($status == 202) {
         return openReply(false, false, "");
     }
@@ -1422,7 +1429,7 @@ export func parseTokenReply(status as int, body as string) {
  * @return {string} the absolute URL to call
  * @throws {Error} kind `registry` when an absolute endpoint is on another origin
  */
-export func authUrl(client as Client, endpoint as string) {
+export func authUrl(client as Client, endpoint as string) as string {
     if (strings.startsWith($endpoint, "http://") or
         strings.startsWith($endpoint, "https://")) {
         # Credentials go to this URL. The specification (server 4.1) makes
@@ -1471,7 +1478,7 @@ func originOf(url as string) {
  * @throws {Error} kind `registry` on a status other than a 2xx or a `429`; otherwise when
  *     the registry cannot be reached or replies with nonsense
  */
-export func startDevice(client as Client, auth as Auth) {
+export func startDevice(client as Client, auth as Auth) as DeviceStart {
     def headers as map of string to string init about.headers();
     def resp as http.Response init deadline.post(
         authUrl($client, $auth.deviceUrl),
@@ -1510,7 +1517,7 @@ func deviceStartOf(resp as http.Response) {
  * @return {TokenReply} what the client should do next
  * @throws {Error} when the registry cannot be reached
  */
-export func pollToken(client as Client, auth as Auth, deviceCode as string) {
+export func pollToken(client as Client, auth as Auth, deviceCode as string) as TokenReply {
     def headers as map of string to string init about.headers();
     def body as string init jsonObject(["deviceCode", $deviceCode]);
     def resp as http.Response init deadline.post(
@@ -1547,7 +1554,7 @@ export func authorizeRequestUrl(
     auth as Auth,
     redirectUri as string,
     state as string,
-    challenge as string) {
+    challenge as string) as string {
     def pairs as list of string init [
         "response_type=code",
         "client_id=" + percentEncode($auth.clientId),
@@ -1584,7 +1591,7 @@ export func exchangeCode(
     auth as Auth,
     code as string,
     verifier as string,
-    redirectUri as string) {
+    redirectUri as string) as TokenReply {
     def headers as map of string to string init about.headers();
     def body as string init jsonObject([
         "code",
@@ -1612,7 +1619,7 @@ export func exchangeCode(
  * @return {TokenReply} the new token, or an error when the refresh is rejected
  * @throws {Error} when the registry cannot be reached
  */
-export func refreshToken(client as Client, auth as Auth, refreshToken as string) {
+export func refreshToken(client as Client, auth as Auth, refreshToken as string) as TokenReply {
     def headers as map of string to string init about.headers();
     def body as string init jsonObject(["refreshToken", $refreshToken]);
     def resp as http.Response init deadline.post(
@@ -1631,7 +1638,7 @@ export func refreshToken(client as Client, auth as Auth, refreshToken as string)
  * @param token {string} the bearer token ("" for an unauthenticated request)
  * @return {map of string to string} the headers to send
  */
-export func bearer(token as string) {
+export func bearer(token as string) as map of string to string {
     def headers as map of string to string init about.headers();
     if ($token == "") {
         return $headers;
@@ -1662,7 +1669,7 @@ export def struct Scope {
  * @return {list of Scope} the scopes, in the order the registry gave them
  * @throws {Error} when the body is not valid JSON
  */
-export func parseScopes(body as string) {
+export func parseScopes(body as string) as list of Scope {
     def doc as json.Value init json.decode($body);
     def out as list of Scope init [];
     if (not json.has($doc, "/scopes")) {
@@ -1688,7 +1695,7 @@ export func parseScopes(body as string) {
  * @throws {Error} kind `registry` on a status other than a 2xx; otherwise
  *     when the registry cannot be reached or the body is not JSON
  */
-export func scopes(client as Client, basePath as string) {
+export func scopes(client as Client, basePath as string) as list of Scope {
     def headers as map of string to string init about.headers();
     return scopesOf(deadline.get(
         apiRoot($client, $basePath) + "/scopes",
@@ -1715,7 +1722,7 @@ func scopesOf(resp as http.Response) {
  * @param via {string} who answered ("" when the repository itself did)
  * @return {string} the body, or the body with the responder named
  */
-export func withResponder(status as int, body as string, via as string) {
+export func withResponder(status as int, body as string, via as string) as string {
     # A success carries JSON the caller is about to parse; tagging it would
     # break that parse.
     if ($status < 400) {
@@ -1746,7 +1753,7 @@ export func withResponder(status as int, body as string, via as string) {
  * @param why {string} the explanation, already extracted
  * @return {string} the message to show
  */
-export func failureLine(status as int, what as string, why as string) {
+export func failureLine(status as int, what as string, why as string) as string {
     def code as string init " (HTTP " + convert.toString($status) + ")";
     if ($status >= 500) {
         if ($why == "") {
@@ -1790,7 +1797,7 @@ export def struct ScopeReply {
  * @param body {string} the response body
  * @return {ScopeReply} the parsed outcome
  */
-export func parseScopeReply(status as int, body as string) {
+export func parseScopeReply(status as int, body as string) as ScopeReply {
     def none as list of string init [];
     if ($status >= 400) {
         def why as string init errorDetail($body);
@@ -1841,7 +1848,11 @@ export func parseScopeReply(status as int, body as string) {
  * @return {ScopeReply} what the registry decided
  * @throws {Error} when the registry cannot be reached
  */
-export func claimScope(client as Client, basePath as string, scope as string, token as string) {
+export func claimScope(
+    client as Client,
+    basePath as string,
+    scope as string,
+    token as string) as ScopeReply {
     def body as string init scopeBody($scope);
     def resp as http.Response init deadline.post(
         apiRoot($client, $basePath) + "/claim",
@@ -1869,7 +1880,7 @@ export func setOwner(
     scope as string,
     subject as string,
     add as bool,
-    token as string) {
+    token as string) as ScopeReply {
     def body as string init ownersBody($scope, $subject, $add);
     def resp as http.Response init deadline.post(
         apiRoot($client, $basePath) + "/owners",
@@ -1911,7 +1922,7 @@ export def struct Binding {
  * @param add {bool} true to register, false to remove
  * @return {string} the request body
  */
-export func publishersBody(b as Binding, add as bool) {
+export func publishersBody(b as Binding, add as bool) as string {
     def target as string init deckname.fold(strings.trim($b.target));
     if (not $add) {
         return jsonObject(["target", $target, "action", "remove"]);
@@ -1956,7 +1967,7 @@ export def struct PublisherReply {
  * @param body {string} the response body
  * @return {PublisherReply} the parsed outcome
  */
-export func parsePublisherReply(status as int, body as string) {
+export func parsePublisherReply(status as int, body as string) as PublisherReply {
     def none as Binding init Binding{
         target: "",
         provider: "",
@@ -2060,7 +2071,7 @@ func segmentText(seg as string) {
  * @return {Claims} what the token says
  * @throws {Error} when the token is not a readable JWT
  */
-export func decodeClaims(token as string) {
+export func decodeClaims(token as string) as Claims {
     def parts as list of string init strings.split($token, ".");
     if (not (len($parts) == 3)) {
         throw Error{
@@ -2136,7 +2147,7 @@ func scalarText(doc as json.Value, pointer as string) {
  * @param basePath {string} the negotiated API base path
  * @return {string} the absolute publish URL
  */
-export func publishUrl(client as Client, basePath as string) {
+export func publishUrl(client as Client, basePath as string) as string {
     return apiRoot($client, $basePath) + "/publish";
 }
 
@@ -2173,7 +2184,7 @@ export def const HOST_REASON as string init "host";
  * @param r {PublishReply} the parsed reply
  * @return {bool} true when the refusal names the source
  */
-export func namesTheSource(r as PublishReply) {
+export func namesTheSource(r as PublishReply) as bool {
     return $r.status == 400 and ($r.reason == ABSENT_REASON or $r.reason == HOST_REASON);
 }
 
@@ -2193,7 +2204,7 @@ func reasonOf(body as string) {
  * @param body {string} the response body
  * @return {PublishReply} the parsed outcome
  */
-export func parsePublishReply(status as int, body as string) {
+export func parsePublishReply(status as int, body as string) as PublishReply {
     if ($status >= 400) {
         def why as string init errorDetail($body);
         return PublishReply{
@@ -2232,7 +2243,7 @@ export func parsePublishReply(status as int, body as string) {
  * @param tag {string} the tag
  * @return {string} the request body
  */
-export func publishBody(repository as string, tag as string) {
+export func publishBody(repository as string, tag as string) as string {
     return jsonObject(["repository", $repository, "tag", $tag]);
 }
 
@@ -2258,7 +2269,7 @@ export def struct YankReply {
  * @param body {string} the response body
  * @return {YankReply} the parsed outcome
  */
-export func parseYankReply(status as int, body as string) {
+export func parseYankReply(status as int, body as string) as YankReply {
     if ($status >= 400) {
         return YankReply{
             status: $status,
@@ -2294,7 +2305,7 @@ export func parseYankReply(status as int, body as string) {
  * @param yanking {bool} true for `/yank`, false for `/unyank`
  * @return {string} the absolute URL
  */
-export func yankUrl(client as Client, basePath as string, yanking as bool) {
+export func yankUrl(client as Client, basePath as string, yanking as bool) as string {
     if ($yanking) {
         return apiRoot($client, $basePath) + "/yank";
     }
@@ -2307,7 +2318,7 @@ export func yankUrl(client as Client, basePath as string, yanking as bool) {
  * @param version {string} the version to withdraw or restore
  * @return {string} the request body
  */
-export func yankBody(name as string, version as string) {
+export func yankBody(name as string, version as string) as string {
     return jsonObject(["name", deckname.fold($name), "version", $version]);
 }
 
@@ -2316,7 +2327,7 @@ export func yankBody(name as string, version as string) {
  * @param scope {string} the scope, with or without the leading `@`
  * @return {string} the request body
  */
-export func scopeBody(scope as string) {
+export func scopeBody(scope as string) as string {
     return jsonObject(["scope", deckname.fold($scope)]);
 }
 
@@ -2327,7 +2338,7 @@ export func scopeBody(scope as string) {
  * @param add {bool} true to add, false to remove
  * @return {string} the request body
  */
-export func ownersBody(scope as string, subject as string, add as bool) {
+export func ownersBody(scope as string, subject as string, add as bool) as string {
     def action as string init "remove";
     if ($add) {
         $action = "add";

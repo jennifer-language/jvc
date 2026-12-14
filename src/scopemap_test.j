@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for scopemap.j: which registry a deck resolves at.
 # Run with:
@@ -171,8 +171,8 @@ func testAHyphenatedScopeIsAPattern() {
 }
 
 func testTheCatchAllDoesNotShadowADeckItsScopeMappingStillGoverns() {
-    # setting the catch-all used to warn that @acme/tool "now maps elsewhere",
-    # though @acme's own mapping still sends it where it is locked
+    # setting the catch-all does not warn that @acme/tool "now maps elsewhere",
+    # since @acme's own mapping still sends it where it is locked
     def regs as list of manifest.Dependency init manifest.depListSet(
         [],
         "@acme/" + CATCH_ALL,
@@ -223,7 +223,7 @@ func testAKeyWithWhitespaceInsideIsNotAPattern() {
 }
 
 func testANonAsciiScopeIsNotAPattern() {
-    # the Kelvin sign folds to k, so this used to validate as @kcme
+    # the Kelvin sign folds to k, so this must not validate as @kcme
     testing.assertFalse(isPattern("@Kcme/" + CATCH_ALL));
     testing.assertFalse(isPattern("@acme/" + CATCH_ALL + " "));
     testing.assertFalse(isPattern(" @acme/" + CATCH_ALL));
@@ -269,7 +269,7 @@ func testSameRegistryIgnoresSlashesAndHostCase() {
 }
 
 func testASpellingDifferenceIsNotAShadow() {
-    # a trailing slash or a host's case used to be reported as a move
+    # a trailing slash or a host's case is not reported as a move
     def locked as map of string to string init {"@acme/tool": "https://Internal.example/"};
     testing.assertEqual(
         len(shadowed(NO_REGISTRIES, $locked, "@acme/" + CATCH_ALL, "https://internal.example")),

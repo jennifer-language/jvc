@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for app.j: installing runnable programs onto PATH. The install
 # tests build a throwaway git repository in a temp directory and install it, so
@@ -145,8 +145,8 @@ func testShimExecsTheTarget() {
     testing.assertContains($text, "exec '/opt/apps/demo/demo' " + '"$@"');
 }
 
-# Regression: the target used to sit unescaped inside a double-quoted string,
-# so a path holding `"`, `$(...)` or a backtick was read by the shell.
+# The target must not sit unescaped inside a double-quoted string, where a path
+# holding `"`, `$(...)` or a backtick would be read by the shell.
 func testShellQuoteKeepsEveryCharacterLiteral() {
     testing.assertEqual(shellQuote("/a/b"), "'/a/b'");
     testing.assertEqual(shellQuote("it's"), "'it'" + '\' + "''s'");
@@ -300,8 +300,8 @@ func testInstalledOfAFreshMachine() {
     fs.removeAll($root);
 }
 
-# Regression: one unreadable entry used to make the whole record read as empty,
-# and the next remember() then wrote back only the new app.
+# One unreadable entry must not make the whole record read as empty, or the next
+# remember() would write back only the new app.
 func testABadRecordEntryIsSkippedAlone() {
     def root as string init scratch("badentry");
     def loc as Locations init where($root);
@@ -846,9 +846,9 @@ func testIsOursRejectsAPlainForeignScript() {
     fs.removeAll($root);
 }
 
-# Regression: a dangling link is not "nothing there". `fs.exists` follows it and
-# says false, the symlink then failed on the existing path, and the shim
-# fallback wrote through the link to wherever it pointed.
+# A dangling link is not "nothing there". `fs.exists` follows it and says false,
+# the symlink would then fail on the existing path, and the shim fallback would
+# write through the link to wherever it pointed.
 func testLinkCommandRefusesADanglingForeignLink() {
     def root as string init scratch("dangling");
     def loc as Locations init where($root);
@@ -1219,9 +1219,9 @@ func testReinstallSwapsInTheNewTree() {
     fs.removeAll($root);
 }
 
-# Regression: a reinstall used to remove the working tree before renaming the
-# new one in, so a failed rename left no app at all. swapIn moves it aside and
-# puts it back.
+# A reinstall that removed the working tree before renaming the new one in would
+# leave no app at all after a failed rename. swapIn moves it aside and puts it
+# back.
 func testSwapInRestoresThePreviousTreeWhenTheRenameFails() {
     def root as string init scratch("swapfail");
     def store as string init path.join($root, "store");
@@ -1256,8 +1256,8 @@ func testSwapInReplacesAndCleansUp() {
     fs.removeAll($root);
 }
 
-# Regression: `git archive` records 0664 / 0775 under a permissive umask, and
-# installed files kept the group write bit.
+# `git archive` records 0664 / 0775 under a permissive umask; installed files
+# must not keep the group write bit.
 func testInstalledFilesAreNotGroupWritable() {
     def repo as string init appRepo("modes", "demo", manifestFor("demo", "1.0.0", "demo"), "");
     fs.writeString(path.join($repo, "data.txt"), "x");
@@ -1319,8 +1319,8 @@ func testInstallRefusesAnAppNamedAfterTheRecord() {
     fs.removeAll($root);
 }
 
-# Regression: tags were listed with `git -C`, which searches upward for a
-# repository; a directory that is not one must fail, not list a parent's tags.
+# `git -C` searches upward for a repository; a directory that is not one must
+# fail, not list a parent's tags.
 func testPickRefDoesNotSearchUpward() {
     def repo as string init appRepo("upward", "demo", "", "v9.9.9");
     def notMirror as string init path.join($repo, "sub");
@@ -1501,8 +1501,8 @@ func testCommandOnPathSkipsTheInstallDirectory() {
 
 # --- what the repository says ----------------------------------------------
 
-# A manifest that does not parse fails the install; it used to install the app
-# as if it had no manifest at all.
+# A manifest that does not parse fails the install, rather than installing the
+# app as if it had no manifest at all.
 func testABrokenAppManifestFailsTheInstall() {
     def repo as string init appRepo("badtoml", "demo", "[package\nname = \"demo\"\n", "v1.0.0");
     def root as string init scratch("badtomlroot");

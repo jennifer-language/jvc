@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Checks for paths that come from somewhere jvc does not control: an archive
@@ -8,15 +8,12 @@
  * and the one way jvc unpacks such an archive.
  *
  * **Each such path is joined onto a directory jvc owns, and the join must stay
- * inside it.** Before 0.24.0-dev+126 `archive.unpack` refused an entry whose
- * *cleaned* path escaped but handed back the raw name, so
- * `a/b/src/../../../../x` passed its check and became `../../../../x` once a
- * caller stripped the part before `src/`. The interpreter now refuses any `..`
- * segment itself; the rule here is kept, and applies to manifest and template
- * paths the interpreter never sees. It is about **segments**, not about where a
- * path ends up: a path that contains `..` anywhere is refused, whatever it
- * would clean to. That is stricter than necessary and deliberately so, since a
- * legitimate deck has no reason to spell a path that way.
+ * inside it.** `archive.unpack` refuses any `..` segment itself; the rule here
+ * also applies to manifest and template paths the interpreter never sees. It
+ * is about **segments**, not about where a path ends up: a path that contains
+ * `..` anywhere is refused, whatever it would clean to. That is stricter than
+ * necessary and deliberately so, since a legitimate deck has no reason to spell
+ * a path that way.
  *
  * **Where an archive's layout starts** is decided here too (`archiveRoot`,
  * `underRoot`), once for the whole archive rather than member by member: a
@@ -50,9 +47,7 @@ use fs;
  * `archive.unpack` refuses a whole archive that holds anything an
  * `archive.Entry` cannot carry, such as a symbolic link, and a deck or app
  * repository may well contain one. `skipSpecial` leaves such members out
- * instead; a deck that needs a link fails later at the import it names. (On
- * 0.24.0-dev builds from +126 up to 0.25.0, a tar's pax global header, which
- * `git archive` writes first, counted as such a member too.)
+ * instead; a deck that needs a link fails later at the import it names.
  */
 def const UNPACK_OPTIONS as archive.UnpackOptions init archive.UnpackOptions{
     maxTotalBytes: 0,
@@ -71,7 +66,7 @@ def const UNPACK_OPTIONS as archive.UnpackOptions init archive.UnpackOptions{
  * @return {list of archive.Entry} the regular files; links and special members left out
  * @throws {Error} when the archive is corrupt, over a size cap, or names a member unsafely
  */
-export func unpack(data as bytes, format as string) {
+export func unpack(data as bytes, format as string) as list of archive.Entry {
     return archive.unpackWith($format, $data, UNPACK_OPTIONS);
 }
 
@@ -83,7 +78,7 @@ export func unpack(data as bytes, format as string) {
  * @param p {string} the path as received
  * @return {bool} true when joining it onto a directory cannot leave it
  */
-export func isSafeRelative(p as string) {
+export func isSafeRelative(p as string) as bool {
     if ($p == "" or strings.startsWith($p, "/") or strings.contains($p, "\\")) {
         return false;
     }
@@ -102,7 +97,7 @@ export func isSafeRelative(p as string) {
  * @param s {string} the candidate segment
  * @return {bool} true when s names one entry and nothing above it
  */
-export func isSafeSegment(s as string) {
+export func isSafeSegment(s as string) as bool {
     if ($s == "" or $s == "." or $s == "..") {
         return false;
     }
@@ -123,7 +118,7 @@ export func isSafeSegment(s as string) {
  * @param rel {string} the path below it, `/`-separated
  * @return {string} the first link's path, or "" when there is none
  */
-export func linkOnPath(root as string, rel as string) {
+export func linkOnPath(root as string, rel as string) as string {
     def at as string init $root;
     for (def seg in strings.split($rel, "/")) {
         if ($seg == "") {
@@ -179,7 +174,7 @@ func isLayoutTop(name as string) {
  * @param names {list of string} every member name, as the archive gives them
  * @return {string} "" or a single directory followed by `/`
  */
-export func archiveRoot(names as list of string) {
+export func archiveRoot(names as list of string) as string {
     def wrapper as string init "";
     for (def raw in $names) {
         def name as string init stripDot($raw);
@@ -217,7 +212,7 @@ export func archiveRoot(names as list of string) {
  * @param root {string} the layout root, "" or `<w>/`
  * @return {string} the path below the root, or ""
  */
-export func underRoot(name as string, root as string) {
+export func underRoot(name as string, root as string) as string {
     def n as string init stripDot($name);
     if ($root == "") {
         return $n;
