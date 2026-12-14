@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The publish quality gate: the checks a deck must pass before it may be
@@ -74,8 +74,7 @@ def const DEFAULT_JENNIFER as string init "jennifer";
 
 # What `jennifer test` prints for an overlay with no test function, matched on
 # its head (the rest of the line names the convention and `--allow-empty`).
-# Builds before 0.24.0-dev+167 said "methods".
-def const NO_TESTS as list of string init ["no test methods found", "no test functions found"];
+def const NO_TESTS as string init "jennifer test: no test functions found";
 
 /**
  * The environment variables an overlay's process inherits; every other one is
@@ -165,7 +164,7 @@ export def struct Report {
  * else `jennifer` from PATH.
  * @return {string} the interpreter command
  */
-export func interpreter() {
+export func interpreter() as string {
     def override as string init os.getEnv("JVC_JENNIFER");
     if (not ($override == "")) {
         return $override;
@@ -180,7 +179,7 @@ export func interpreter() {
  * the default, which would run a gate under a limit nobody chose.
  * @return {string} the refusal, or ""
  */
-export func timeoutProblem() {
+export func timeoutProblem() as string {
     def given as string init os.getEnv("JVC_GATE_TIMEOUT");
     def raw as string init strings.trim($given);
     if ($raw == "" and $given == "") {
@@ -205,7 +204,7 @@ export func timeoutProblem() {
  * @return {int} the limit in seconds, 0 for none
  * @throws {Error} kind "value" when the variable is set to anything else (`timeoutProblem`)
  */
-export func timeoutSeconds() {
+export func timeoutSeconds() as int {
     def problem as string init timeoutProblem();
     if (not ($problem == "")) {
         throw Error{kind: "value", message: $problem, file: "", line: 0, col: 0};
@@ -235,7 +234,7 @@ def struct Bounded {
  * @return {Bounded} the result, and whether the limit ended the run
  * @throws {Error} as `os.spawnWith` does for a command that cannot be started
  */
-export func runWithin(argv as list of string, seconds as int) {
+export func runWithin(argv as list of string, seconds as int) as Bounded {
     def run as deadline.Run init deadline.runBytesWithin($argv, $seconds);
     return Bounded{result: resultText($run.result), stopped: $run.stopped};
 }
@@ -261,7 +260,7 @@ func stoppedText(what as string) {
  * @return {string} the version as it prints it, e.g. "0.25.0-dev+30.966c976",
  *     or "" when it cannot be started or answers with something else
  */
-export func interpreterVersion() {
+export func interpreterVersion() as string {
     # Outside the try: a `$JVC_GATE_TIMEOUT` that is not a number is the
     # caller's error to report, not an interpreter that cannot be started.
     def seconds as int init timeoutSeconds();
@@ -292,7 +291,7 @@ export func interpreterVersion() {
  * @param file {string} the file path
  * @return {bool} true when the name ends in `_test.j`
  */
-export func isOverlay(file as string) {
+export func isOverlay(file as string) as bool {
     return strings.endsWith($file, "_test.j");
 }
 
@@ -302,7 +301,7 @@ export func isOverlay(file as string) {
  * @param file {string} the module's path
  * @return {string} the expected overlay path
  */
-export func overlayFor(file as string) {
+export func overlayFor(file as string) as string {
     return $file[..len($file) - 2] + "_test.j";
 }
 
@@ -313,7 +312,7 @@ export func overlayFor(file as string) {
  * @param dir {string} the directory to scan
  * @return {map of string to bool} the included paths, each mapped to true
  */
-export func includedFiles(dir as string) {
+export func includedFiles(dir as string) as map of string to bool {
     def out as map of string to bool init {};
     if (not fs.isDir($dir)) {
         return $out;
@@ -359,7 +358,7 @@ def const INCLUDE_HEAD as string init "include \"";
  * @param included {map of string to bool} the included paths (`includedFiles`)
  * @return {bool} true for an included file
  */
-export func isPartial(file as string, included as map of string to bool) {
+export func isPartial(file as string, included as map of string to bool) as bool {
     return strings.endsWith($file, ".inc.j") or maps.has($included, path.clean($file));
 }
 
@@ -369,7 +368,7 @@ export func isPartial(file as string, included as map of string to bool) {
  * @param dir {string} the deck's root directory
  * @return {list of string} the source paths
  */
-export func sourcesOf(dir as string) {
+export func sourcesOf(dir as string) as list of string {
     def out as list of string init [];
     def src as string init path.join($dir, "src");
     if (not fs.isDir($src)) {
@@ -393,7 +392,7 @@ export func sourcesOf(dir as string) {
  * @param dir {string} the deck's root directory
  * @return {list of string} the module paths
  */
-export func modulesOf(dir as string) {
+export func modulesOf(dir as string) as list of string {
     def included as map of string to bool init includedFiles(path.join($dir, "src"));
     def out as list of string init [];
     for (def file in sourcesOf($dir)) {
@@ -409,7 +408,7 @@ export func modulesOf(dir as string) {
  * @param dir {string} the deck's root directory
  * @return {list of string} the modules missing an overlay
  */
-export func missingOverlays(dir as string) {
+export func missingOverlays(dir as string) as list of string {
     def out as list of string init [];
     for (def module in modulesOf($dir)) {
         if (not fs.exists(overlayFor($module))) {
@@ -426,7 +425,7 @@ export func missingOverlays(dir as string) {
  * @param source {string} the `.j` file's text
  * @return {list of string} one message per blocking diagnostic
  */
-export func docblockProblems(source as string) {
+export func docblockProblems(source as string) as list of string {
     def out as list of string init [];
     def parsed as docblock.FileDoc init docblock.parse($source);
     for (def diag in $parsed.diagnostics) {
@@ -445,7 +444,7 @@ export func docblockProblems(source as string) {
  * @param home {string} the directory to give the child as its home
  * @return {list of string} the wrapped argv
  */
-export func isolatedArgv(argv as list of string, home as string) {
+export func isolatedArgv(argv as list of string, home as string) as list of string {
     return isolatedArgvIn($argv, $home, "", "");
 }
 
@@ -464,7 +463,7 @@ export func isolatedArgvIn(
     argv as list of string,
     home as string,
     cwd as string,
-    vendor as string) {
+    vendor as string) as list of string {
     def out as list of string init ["env", "-i"];
     for (def name in PASSED_ENV) {
         def value as string init os.getEnv($name);
@@ -510,7 +509,7 @@ export func isolatedArgvIn(
  * @return {os.Result} the command's result
  * @throws {Error} when the temporary home cannot be made or `env` cannot be started
  */
-export func runIsolated(argv as list of string) {
+export func runIsolated(argv as list of string) as os.Result {
     return runIsolatedIn($argv, "", "");
 }
 
@@ -523,7 +522,7 @@ export func runIsolated(argv as list of string) {
  * @return {os.Result} the command's result
  * @throws {Error} when the temporary home cannot be made or `env` cannot be started
  */
-export func runIsolatedIn(argv as list of string, cwd as string, vendor as string) {
+export func runIsolatedIn(argv as list of string, cwd as string, vendor as string) as os.Result {
     def home as string init fs.makeTempDir("", HOME_PREFIX);
     defer fs.removeAll($home);
     return runText(isolatedArgvIn($argv, $home, $cwd, $vendor));
@@ -609,27 +608,16 @@ func cannotRun(message as string) {
     return "cannot run " + interpreter() + ": " + $message;
 }
 
-# saysNoTests reports whether a run is the runner's empty-suite refusal, in any
-# spelling an interpreter has used. The message has to begin a line (bare, or
-# after the runner's `jennifer test: `), and the run has to have failed (exit 2
-# since +126) or printed nothing else (a build before +126 exited 0): a passing
+# saysNoTests reports whether a run is the runner's empty-suite refusal: the
+# run failed (the runner exits 2) and a line begins with its message. A passing
 # test that prints the same words is a passing test.
 func saysNoTests(output as string, exitCode as int) {
-    def lines as list of string init [];
-    for (def line in strings.split($output, "\n")) {
-        if (not (strings.trim($line) == "")) {
-            $lines[] = strings.trim($line);
-        }
-    }
-    if ($exitCode == 0 and not (len($lines) == 1)) {
+    if ($exitCode == 0) {
         return false;
     }
-    for (def line in $lines) {
-        for (def head in NO_TESTS) {
-            if (strings.startsWith($line, $head) or
-                strings.startsWith($line, "jennifer test: " + $head)) {
-                return true;
-            }
+    for (def line in strings.split($output, "\n")) {
+        if (strings.startsWith(strings.trim($line), NO_TESTS)) {
+            return true;
         }
     }
     return false;
@@ -732,7 +720,7 @@ func rel(dir as string, file as string) {
  * pipe, a log or a test run gets the final report alone.
  * @param text {string} the step, one line without its newline
  */
-export func progress(text as string) {
+export func progress(text as string) as null {
     if (os.isTerminal("stderr")) {
         io.eprintf("%s\n", $text);
     }
@@ -890,7 +878,7 @@ func docblockCheck(dir as string) {
  * @param dir {string} the directory to search for overlays
  * @return {Finding} the outcome, named "tests"
  */
-export func runOverlays(dir as string) {
+export func runOverlays(dir as string) as Finding {
     return runOverlaysWith($dir, "");
 }
 
@@ -906,7 +894,7 @@ export func runOverlays(dir as string) {
  * @param vendor {string} the vendor tree the overlays import from, or ""
  * @return {Finding} the outcome, named "tests"
  */
-export func runOverlaysWith(dir as string, vendor as string) {
+export func runOverlaysWith(dir as string, vendor as string) as Finding {
     def unusable as string init timeoutProblem();
     if (not ($unusable == "")) {
         return Finding{check: "tests", ok: false, detail: $unusable};
@@ -967,7 +955,7 @@ export func runOverlaysWith(dir as string, vendor as string) {
  * @param dir {string} the deck's root directory
  * @return {Report} the verdict and each check's finding
  */
-export func verify(dir as string) {
+export func verify(dir as string) as Report {
     def unusable as string init timeoutProblem();
     if (not ($unusable == "")) {
         return Report{ok: false, findings: [Finding{check: "gate", ok: false, detail: $unusable}]};
@@ -987,7 +975,7 @@ export func verify(dir as string) {
  * @param report {Report} the gate's verdict
  * @return {string} the report text
  */
-export func reportText(report as Report) {
+export func reportText(report as Report) as string {
     def out as string init "";
     for (def f in $report.findings) {
         def mark as string init "ok   ";

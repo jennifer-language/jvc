@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 #
 # White-box tests for verify.j: the publish quality gate. The lint and test
 # checks shell out to the real interpreter against decks built in a temp
@@ -376,15 +376,14 @@ func testReportTextMarksPassAndFail() {
 
 # --- an overlay that tests nothing ------------------------------------------
 
-# Both spellings the runner has used are recognised, so the gate reads the same
-# on a build from either side of the rewording.
-func testEitherEmptySuiteSpellingIsRecognised() {
-    testing.assertTrue(saysNoTests("jennifer test: no test methods found", 2));
-    def reworded as string init "jennifer test: no test functions found (default convention)";
-    testing.assertTrue(saysNoTests($reworded, 2));
+# The runner's refusal, as `jennifer test` prints it, is recognised; a
+# successful run never is.
+func testTheEmptySuiteRefusalIsRecognised() {
+    def refusal as string init "jennifer test: no test functions found (default convention: " +
+        "names starting with `test`); pass --allow-empty to accept an empty suite";
+    testing.assertTrue(saysNoTests($refusal, 2));
     testing.assertFalse(saysNoTests("3 passed, 0 failed, 3 total", 0));
-    # a build before +126 exited 0 with the message alone
-    testing.assertTrue(saysNoTests("no test methods found\n", 0));
+    testing.assertFalse(saysNoTests($refusal, 0));
 }
 
 # A passing test that prints the words is a passing test: the message has to
@@ -411,7 +410,7 @@ func testVerifyBlocksAnOverlayWithNoTestMethod() {
 # --- secrets kept from the overlays ------------------------------------------
 
 # The names a CI job or a developer's shell commonly holds a credential in. None
-# is on PASSED_ENV, and most were never on the old denylist either.
+# is on PASSED_ENV.
 def const LEAKY as list of string init [
     "JVC_TOKEN",
     "JVC_CREDENTIALS",
