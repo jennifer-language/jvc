@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Installing **apps**: runnable Jennifer programs, as opposed to the decks the
@@ -118,7 +118,7 @@ def const SYSTEM_PREFIX as string init "/usr/local";
  * The prefix a system-wide install uses.
  * @return {string} the system prefix
  */
-export func systemPrefix() {
+export func systemPrefix() as string {
     return SYSTEM_PREFIX;
 }
 
@@ -134,7 +134,7 @@ export func systemPrefix() {
  * @param dir {string} the directory to test
  * @return {bool} true when a file can be created there
  */
-export func isWritable(dir as string) {
+export func isWritable(dir as string) as bool {
     try {
         fs.mkdirAll($dir);
         fs.remove(fs.makeTempFile($dir, ".jvc-write-probe"));
@@ -165,7 +165,7 @@ export func isWritable(dir as string) {
  * @param projectDir {string} the project directory, used only by the project scope
  * @return {Locations} the resolved directories
  */
-export func locations(scope as string, projectDir as string) {
+export func locations(scope as string, projectDir as string) as Locations {
     if ($scope == "project") {
         return Locations{
             store: path.join($projectDir, ".jvc", "apps"),
@@ -213,7 +213,7 @@ export func locations(scope as string, projectDir as string) {
  * @param loc {Locations} the resolved locations
  * @return {string} the refusal, or ""
  */
-export func homeProblem(loc as Locations) {
+export func homeProblem(loc as Locations) as string {
     if ($loc.store == "" or $loc.bin == "") {
         return "HOME is not set, so there is no user directory to install apps into; " +
             "set HOME, or choose a directory with --scope <dir>";
@@ -237,7 +237,7 @@ func prefixLocations(prefix as string) {
  * @param scope {string} the scope
  * @return {bool} true when it names a scope or a directory
  */
-export func isScope(scope as string) {
+export func isScope(scope as string) as bool {
     return not ($scope == "");
 }
 
@@ -254,7 +254,7 @@ export func isScope(scope as string) {
  * @param name {string} the candidate app name
  * @return {bool} true when it is safe to use as a directory and a command
  */
-export func isAppName(name as string) {
+export func isAppName(name as string) as bool {
     if (not safepath.isSafeSegment($name) or len($name) > MAX_NAME) {
         return false;
     }
@@ -280,7 +280,7 @@ export func isAppName(name as string) {
  * @param s {string} the text to quote
  * @return {string} the quoted shell word
  */
-export func shellQuote(s as string) {
+export func shellQuote(s as string) as string {
     return "'" + strings.replace($s, "'", "'\\''") + "'";
 }
 
@@ -292,7 +292,7 @@ export func shellQuote(s as string) {
  * @param target {string} the absolute path of the app's entry script
  * @return {string} the shim script text
  */
-export func shimText(target as string) {
+export func shimText(target as string) as string {
     return "#!/bin/sh" + "\n" + SHIM_MARKER + "\n" +
         "exec " + shellQuote($target) + ' "$@"' + "\n";
 }
@@ -308,7 +308,7 @@ export func shimText(target as string) {
  * @param relative {string} the target's path relative to the shim's directory
  * @return {string} the shim script text
  */
-export func projectShimText(relative as string) {
+export func projectShimText(relative as string) as string {
     return "#!/bin/sh" + "\n" + SHIM_MARKER + "\n" +
         'here=$(cd "$(dirname "$0")" && pwd)' + "\n" +
         'exec "$here/"' + shellQuote($relative) + ' "$@"' + "\n";
@@ -347,7 +347,7 @@ func placeShim(target as string, body as string) {
  * @param path {string} the file to inspect
  * @return {bool} true when jvc wrote it as a shim
  */
-export func isShim(path as string) {
+export func isShim(path as string) as bool {
     if (not fs.exists($path)) {
         return false;
     }
@@ -370,7 +370,7 @@ export func isShim(path as string) {
  * @param store {string} jvc's app store directory
  * @return {bool} true when jvc created it
  */
-export func isOurs(path as string, store as string) {
+export func isOurs(path as string, store as string) as bool {
     def target as string init "";
     try {
         $target = fs.readlink($path);
@@ -417,7 +417,10 @@ func normalise(p as string) {
  * @param target {string} the absolute path of the app's entry script
  * @return {string} the shim script text
  */
-export func interpreterShimText(interpreter as string, flags as list of string, target as string) {
+export func interpreterShimText(
+    interpreter as string,
+    flags as list of string,
+    target as string) as string {
     return "#!/bin/sh" + "\n" + SHIM_MARKER + "\n" +
         "exec " + runCommand($interpreter, $flags) + " " + shellQuote($target) + ' "$@"' + "\n";
 }
@@ -434,7 +437,7 @@ export func interpreterShimText(interpreter as string, flags as list of string, 
 export func projectInterpreterShimText(
     interpreter as string,
     flags as list of string,
-    relative as string) {
+    relative as string) as string {
     return "#!/bin/sh" + "\n" + SHIM_MARKER + "\n" +
         'here=$(cd "$(dirname "$0")" && pwd)' + "\n" +
         "exec " + runCommand($interpreter, $flags) + ' "$here/"' + shellQuote($relative) +
@@ -474,7 +477,7 @@ export def struct Launch {
  * @param entry {string} the entry script's path
  * @return {Launch} how to start it
  */
-export func launchOf(entry as string) {
+export func launchOf(entry as string) as Launch {
     def direct as Launch init Launch{interpreter: "", flags: [], error: ""};
     def text as string init "";
     try {
@@ -527,7 +530,7 @@ export func launchOf(entry as string) {
  * @param entry {string} the entry script's path
  * @return {Outcome} the command's path, or why it could not be created
  */
-export func linkCommand(loc as Locations, name as string, entry as string) {
+export func linkCommand(loc as Locations, name as string, entry as string) as Outcome {
     if (not isAppName($name)) {
         return fail("refusing to create a command named \"" + $name +
             "\": a command name is one file name of letters, digits, `.`, `_` " +
@@ -596,7 +599,7 @@ export func linkCommand(loc as Locations, name as string, entry as string) {
  * @param url {string} the git URL
  * @return {string} the derived app name
  */
-export func nameFromUrl(url as string) {
+export func nameFromUrl(url as string) as string {
     def base as string init "";
     for (def seg in strings.split($url, "/")) {
         if (not ($seg == "")) {
@@ -621,7 +624,7 @@ export func nameFromUrl(url as string) {
  * @param name {string} the app's name
  * @return {string} the entry script's app-relative path, or ""
  */
-export func entryOf(dir as string, m as manifest.Manifest, name as string) {
+export func entryOf(dir as string, m as manifest.Manifest, name as string) as string {
     if (not ($m.pkg.bin == "")) {
         if (not safepath.isSafeRelative($m.pkg.bin)) {
             return "";
@@ -710,7 +713,7 @@ func recordAt(doc as json.Value, name as string) {
  * @param loc {Locations} where apps live
  * @return {list of Record} the installed apps, in recorded order
  */
-export func installed(loc as Locations) {
+export func installed(loc as Locations) as list of Record {
     def out as list of Record init [];
     def file as string init path.join($loc.store, RECORD_FILE);
     if (not fs.exists($file)) {
@@ -748,7 +751,7 @@ export func installed(loc as Locations) {
  * @param loc {Locations} where apps live
  * @param records {list of Record} the apps to record
  */
-export func writeInstalled(loc as Locations, records as list of Record) {
+export func writeInstalled(loc as Locations, records as list of Record) as null {
     def doc as json.Value init json.map();
     $doc = json.set($doc, "/apps", json.map());
     for (def r in $records) {
@@ -800,7 +803,7 @@ export func writeInstalled(loc as Locations, records as list of Record) {
  * @param name {string} the app name
  * @return {Record} the record, or a zero one
  */
-export func recordOf(loc as Locations, name as string) {
+export func recordOf(loc as Locations, name as string) as Record {
     for (def r in installed($loc)) {
         if ($r.name == $name) {
             return $r;
@@ -853,7 +856,7 @@ func pickFailed(message as string) {
  * @param spec {string} the version constraint (a wildcard, such as "*" or "any", for any)
  * @return {Pick} the chosen ref and commit
  */
-export func pickRef(mirror as string, spec as string) {
+export func pickRef(mirror as string, spec as string) as Pick {
     # `--git-dir`, never `-C`: if the mirror were not a repository, `-C` would
     # search upward and list some parent repository's tags instead.
     def listed as git.Result init git.run(git.tagCommitsArgv($mirror));
@@ -949,7 +952,7 @@ def const MIN_COMMIT_ABBREV as int init 7;
  * @param given {string} the commit id asked for, full or abbreviated
  * @return {Pick} the commit as both ref and commit, with no version
  */
-export func pickCommit(mirror as string, given as string) {
+export func pickCommit(mirror as string, given as string) as Pick {
     def n as int init len($given);
     if ($n < MIN_COMMIT_ABBREV or $n > 64) {
         return pickFailed("--commit " + $given + ": a commit id is " +
@@ -1427,7 +1430,11 @@ func sameNameFrom(loc as Locations, name as string, url as string) {
  * @param cacheRoot {string} the git mirror cache root
  * @return {Installation} what was installed, or the reason it failed
  */
-export func install(loc as Locations, url as string, spec as string, cacheRoot as string) {
+export func install(
+    loc as Locations,
+    url as string,
+    spec as string,
+    cacheRoot as string) as Installation {
     return installWith(
         $loc,
         $url,
@@ -1517,7 +1524,7 @@ func chooseName(loc as Locations, url as string, m as manifest.Manifest, asked a
  * @param skip {string} the directory to leave out
  * @return {string} the command's path, or "" when PATH has none elsewhere
  */
-export func commandOnPath(name as string, skip as string) {
+export func commandOnPath(name as string, skip as string) as string {
     def own as string init normalise($skip);
     for (def dir in strings.split(os.getEnv("PATH"), ":")) {
         if ($dir == "" or normalise($dir) == $own) {
@@ -1543,7 +1550,7 @@ export func commandOnPath(name as string, skip as string) {
  * @param home {string} the home directory a `~` stands for ("" expands none)
  * @return {bool} true when some entry is that directory
  */
-export func onSearchPath(dir as string, paths as string, home as string) {
+export func onSearchPath(dir as string, paths as string, home as string) as bool {
     def want as string init placeOf($dir, $home);
     if ($want == "") {
         return false;
@@ -1611,7 +1618,7 @@ export func installWith(
     spec as string,
     cacheRoot as string,
     prep as Prepare,
-    asked as Naming) {
+    asked as Naming) as Installation {
     return installFrom($loc, $url, $spec, "", pickFailed(""), $cacheRoot, $prep, $asked);
 }
 
@@ -1634,7 +1641,7 @@ export func installCommitWith(
     commit as string,
     cacheRoot as string,
     prep as Prepare,
-    asked as Naming) {
+    asked as Naming) as Installation {
     if ($commit == "") {
         return noInstall("no commit given");
     }
@@ -1662,7 +1669,7 @@ export func installReleaseWith(
     release as Pick,
     cacheRoot as string,
     prep as Prepare,
-    asked as Naming) {
+    asked as Naming) as Installation {
     if (not $release.ok or $release.commit == "") {
         return noInstall("no commit given");
     }
@@ -1675,7 +1682,7 @@ export func installReleaseWith(
  * @param r {Record} the installed app
  * @return {bool} true for a commit pin, which `app update` leaves alone
  */
-export func isCommitPin(r as Record) {
+export func isCommitPin(r as Record) as bool {
     return $r.version == "" and not ($r.commit == "") and $r.ref == $r.commit;
 }
 
@@ -1812,7 +1819,7 @@ func installFrom(
  * @param target {string} the path the shim must reach
  * @return {string} target expressed relative to fromDir
  */
-export func relativeFrom(fromDir as string, target as string) {
+export func relativeFrom(fromDir as string, target as string) as string {
     def a as list of string init segments(absolute($fromDir));
     def b as list of string init segments(absolute($target));
     def shared as int init 0;
@@ -1856,7 +1863,7 @@ func segments(p as string) {
  * @param loc {Locations} where apps live
  * @param record {Record} the app to record
  */
-export func remember(loc as Locations, record as Record) {
+export func remember(loc as Locations, record as Record) as null {
     def kept as list of Record init withoutApp(installed($loc), $record.name);
     $kept[] = $record;
     writeInstalled($loc, $kept);
@@ -1870,7 +1877,7 @@ export func remember(loc as Locations, record as Record) {
  * @param name {string} the app to remove
  * @return {Outcome} the result to print
  */
-export func uninstall(loc as Locations, name as string) {
+export func uninstall(loc as Locations, name as string) as Outcome {
     # The name arrives from the command line and is joined onto the store, so
     # `..` or `.` here would otherwise remove the store's parent or every app.
     if (not isAppName($name)) {
@@ -1903,7 +1910,7 @@ export func uninstall(loc as Locations, name as string) {
  * @param loc {Locations} where apps live
  * @return {Outcome} the listing to print
  */
-export func listApps(loc as Locations) {
+export func listApps(loc as Locations) as Outcome {
     def apps as list of Record init installed($loc);
     if (len($apps) == 0) {
         return ok("no apps installed (store: " + $loc.store + ")");

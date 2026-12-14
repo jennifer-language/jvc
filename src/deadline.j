@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Wall-clock limits for the two kinds of call that wait on something outside
@@ -69,7 +69,7 @@ export def struct Run {
  * @return {Run} the result, and whether the limit ended the run
  * @throws {Error} as `os.spawnWith` does for a command that cannot be started
  */
-export func runBytesWithin(argv as list of string, seconds as int) {
+export func runBytesWithin(argv as list of string, seconds as int) as Run {
     def p as os.Process init os.spawnWith($argv, os.SpawnOptions{group: true});
     if ($seconds <= 0) {
         def whole as os.BytesResult init os.waitBytes($p);
@@ -114,7 +114,7 @@ export func runBytesWithin(argv as list of string, seconds as int) {
  * @param seconds {int} the limit
  * @return {Error} kind "timeout"
  */
-export func expired(method as string, url as string, seconds as int) {
+export func expired(method as string, url as string, seconds as int) as Error {
     return Error{
         kind: "timeout",
         message: $method + " " + $url + " did not finish within " +
@@ -143,7 +143,10 @@ func metadataOptions() {
  * @throws {Error} kind "timeout" past the limit (`expired`), kind "limit" past
  *     the body cap; otherwise as `http.get`
  */
-export func get(url as string, headers as map of string to string, seconds as int) {
+export func get(
+    url as string,
+    headers as map of string to string,
+    seconds as int) as http.Response {
     def t as task of http.Response init spawn {
         return http.send("GET", $url, $headers, "", metadataOptions());
     };
@@ -177,7 +180,7 @@ export func post(
     contentType as string,
     body as string,
     headers as map of string to string,
-    seconds as int) {
+    seconds as int) as http.Response {
     def h as map of string to string init $headers;
     $h["Content-Type"] = $contentType;
     def t as task of http.Response init spawn {
@@ -203,7 +206,10 @@ export func post(
  * @return {http.BytesResponse} the response with a raw bytes body
  * @throws {Error} kind "timeout" past the limit (`expired`); otherwise as `http.getBytes`
  */
-export func getBytes(url as string, headers as map of string to string, seconds as int) {
+export func getBytes(
+    url as string,
+    headers as map of string to string,
+    seconds as int) as http.BytesResponse {
     def t as task of http.BytesResponse init spawn {
         return http.getBytes($url, $headers);
     };

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The local half of `jvc publish` and `jvc pack`: checking a deck (its
@@ -96,7 +96,7 @@ func hexSha256(data as bytes) {
  * @param dir {string} the deck's root directory
  * @return {bytes} the `.tar.gz` archive bytes
  */
-export func packDeck(dir as string) {
+export func packDeck(dir as string) as bytes {
     def entries as list of archive.Entry init [];
     # Cleaned first: given "deck/", the prefix would be "deck//", which no
     # walked path starts with, so every name kept its directory and nothing
@@ -136,7 +136,7 @@ export func packDeck(dir as string) {
  * @param m {manifest.Manifest} the deck's manifest
  * @return {string} the requires spec, or ""
  */
-export func requiresSpecOf(m as manifest.Manifest) {
+export func requiresSpecOf(m as manifest.Manifest) as string {
     def out as string init "";
     for (def dep in $m.decks) {
         def pair as string init $dep.name + " " + $dep.constraint;
@@ -156,7 +156,7 @@ export func requiresSpecOf(m as manifest.Manifest) {
  * @param m {manifest.Manifest} the deck's manifest
  * @return {string} the capabilities spec, or ""
  */
-export func capabilitiesSpecOf(m as manifest.Manifest) {
+export func capabilitiesSpecOf(m as manifest.Manifest) as string {
     return strings.join($m.pkg.capabilities, ", ");
 }
 
@@ -165,7 +165,7 @@ export func capabilitiesSpecOf(m as manifest.Manifest) {
  * @param m {manifest.Manifest} the deck's manifest
  * @return {string} the engines spec, or ""
  */
-export func enginesSpecOf(m as manifest.Manifest) {
+export func enginesSpecOf(m as manifest.Manifest) as string {
     def out as string init "";
     for (def eng in $m.engines) {
         def pair as string init $eng.name + " " + $eng.constraint;
@@ -187,7 +187,7 @@ export func enginesSpecOf(m as manifest.Manifest) {
  * @param arg {string} the argument
  * @return {string} the quoted word
  */
-export func shellQuote(arg as string) {
+export func shellQuote(arg as string) as string {
     return "'" + strings.replace($arg, "'", "'\\''") + "'";
 }
 
@@ -223,7 +223,7 @@ export func publishCommand(
     description as string,
     requiresSpec as string,
     enginesSpec as string,
-    capabilitiesSpec as string) {
+    capabilitiesSpec as string) as string {
     def cmd as string init "deckadmin add " + shellQuote($name) + " " +
         shellQuote($version) + " " + shellQuote($url) + " " +
         shellQuote($description) + " --checksum " + shellQuote($checksum);
@@ -250,7 +250,7 @@ export func publishCommand(
  * @param dir {string} the deck's root directory
  * @return {list of string} the capabilities the source declares
  */
-export func capabilitiesOf(dir as string) {
+export func capabilitiesOf(dir as string) as list of string {
     def out as list of string init [];
     for (def st in fs.walk($dir + "/src")) {
         if ($st.isDir or not strings.endsWith($st.path, ".j")) {
@@ -285,7 +285,7 @@ def const DEFAULT_ONLY as list of string init ["term", "serial", "spi", "i2c", "
  * @param source {string} the file's text
  * @return {list of string} the library names declared, in order, with repeats kept
  */
-export func usesOf(source as string) {
+export func usesOf(source as string) as list of string {
     def out as list of string init [];
     for (def line in pragma.codeLines($source)) {
         def t as string init strings.trim($line);
@@ -318,7 +318,7 @@ func firstWord(text as string) {
  * @param dir {string} the deck's root directory
  * @return {list of string} the default-only libraries in use
  */
-export func defaultOnlyUses(dir as string) {
+export func defaultOnlyUses(dir as string) as list of string {
     def found as list of string init [];
     for (def st in fs.walk($dir + "/src")) {
         if ($st.isDir or not strings.endsWith($st.path, ".j")) {
@@ -496,7 +496,7 @@ func prereleaseNote(version as string) {
  * @param runChecks {bool} run the quality gate (false only for --no-verify)
  * @return {Result} the outcome, with the gate's report as its message
  */
-export func check(dir as string, runChecks as bool) {
+export func check(dir as string, runChecks as bool) as Result {
     def manifestPath as string init manifest.findManifest($dir);
     if ($manifestPath == "") {
         return fail("no deck manifest found in " + $dir + "; run 'jvc init' first");
@@ -561,7 +561,7 @@ export func check(dir as string, runChecks as bool) {
  * @param version {string} the gate interpreter's version, "" when unknown
  * @return {string} the warning, or "" when there is nothing to say
  */
-export func engineWarning(engines as list of manifest.Dependency, version as string) {
+export func engineWarning(engines as list of manifest.Dependency, version as string) as string {
     if ($version == "" or not manifest.depListHas($engines, "jennifer")) {
         return "";
     }
@@ -620,7 +620,7 @@ export func engineWarning(engines as list of manifest.Dependency, version as str
  * @param gate {string} the gate's report, to head the summary
  * @return {Result} the outcome, carrying the operator command
  */
-export func pack(dir as string, url as string, outDir as string, gate as string) {
+export func pack(dir as string, url as string, outDir as string, gate as string) as Result {
     def manifestPath as string init manifest.findManifest($dir);
     def m as manifest.Manifest init manifest.load($manifestPath);
     def name as string init $m.pkg.name;

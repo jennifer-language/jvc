@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Deck-name grammar and decomposition. The registry (`../app-registry`) holds
@@ -106,7 +106,7 @@ func isLowerOrDigit(ch as string) {
  * @param name {string} the name as written
  * @return {string} the folded name
  */
-export func fold(name as string) {
+export func fold(name as string) as string {
     return strings.lower(strings.trim($name));
 }
 
@@ -115,7 +115,7 @@ export func fold(name as string) {
  * @param s {string} the folded scope or deck half
  * @return {bool} true when the name cannot be a directory on Windows
  */
-export func isReservedDevice(s as string) {
+export func isReservedDevice(s as string) as bool {
     for (def name in RESERVED_DEVICES) {
         if ($name == $s) {
             return true;
@@ -131,7 +131,7 @@ export func isReservedDevice(s as string) {
  * @param s {string} the candidate, already folded
  * @return {bool} true when s is a legal deck half
  */
-export func isIdent(s as string) {
+export func isIdent(s as string) as bool {
     if (len($s) == 0 or len($s) > MAX_IDENT) {
         return false;
     }
@@ -160,7 +160,7 @@ export func isIdent(s as string) {
  * @param s {string} the candidate, already folded
  * @return {bool} true when s is a legal scope half
  */
-export func isScopeIdent(s as string) {
+export func isScopeIdent(s as string) as bool {
     if (len($s) == 0 or len($s) > MAX_IDENT) {
         return false;
     }
@@ -196,7 +196,7 @@ export func isScopeIdent(s as string) {
  * @param name {string} the deck name
  * @return {bool} true when the name looks scoped
  */
-export func isScoped(name as string) {
+export func isScoped(name as string) as bool {
     return strings.startsWith($name, "@") and strings.indexOf($name, "/") > 0;
 }
 
@@ -206,7 +206,7 @@ export func isScoped(name as string) {
  * @param name {string} the deck name
  * @return {string} the folded scope, or "" when the name is not scoped
  */
-export func scopeOf(name as string) {
+export func scopeOf(name as string) as string {
     def folded as string init fold($name);
     if (not isScoped($folded)) {
         return "";
@@ -221,7 +221,7 @@ export func scopeOf(name as string) {
  * @param name {string} the deck name
  * @return {string} the folded deck component
  */
-export func deckOf(name as string) {
+export func deckOf(name as string) as string {
     def folded as string init fold($name);
     if (not isScoped($folded)) {
         return $folded;
@@ -262,7 +262,7 @@ func trimAscii(s as string) {
  * @param name {string} the deck name
  * @return {bool} true when the name is well-formed
  */
-export func isValid(name as string) {
+export func isValid(name as string) as bool {
     for (def ch in strings.chars(trimAscii($name))) {
         if (strings.indexOf(WRITTEN, $ch) < 0) {
             return false;
@@ -285,7 +285,7 @@ export func isValid(name as string) {
  * @param name {string} the deck name
  * @return {string} the vendor-relative subdirectory
  */
-export func vendorSubdir(name as string) {
+export func vendorSubdir(name as string) as string {
     if (isScoped(fold($name))) {
         return scopeOf($name) + "/" + deckOf($name);
     }
@@ -299,7 +299,7 @@ export func vendorSubdir(name as string) {
  * @param token {string} the raw name
  * @return {string} the pointer-escaped token
  */
-export func ptrEscape(token as string) {
+export func ptrEscape(token as string) as string {
     def out as string init strings.replace($token, "~", "~0");
     return strings.replace($out, "/", "~1");
 }
@@ -310,6 +310,6 @@ export func ptrEscape(token as string) {
  * @param name {string} the deck name
  * @return {string} the entrypoint filename, e.g. "routeros.j"
  */
-export func entryFile(name as string) {
+export func entryFile(name as string) as string {
     return deckOf($name) + ".j";
 }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Reading the interpreter's read-time pragma headers out of Jennifer source.
@@ -70,7 +70,7 @@ def const VERSION_KEY as string init "version";
  * @param source {string} the file's text
  * @return {list of string} each line's code, "" where a line is all comment or string
  */
-export func codeLines(source as string) {
+export func codeLines(source as string) as list of string {
     def out as list of string init [];
     def state as Lexed init Lexed{stack: [CODE], comment: 0, line: ""};
     for (def raw in strings.split($source, "\n")) {
@@ -229,7 +229,7 @@ def const COMMENT as string init "comment";
  * rejected by the interpreter at read time, so jvc rejects it on publish.
  * @return {list of string} the known capability names
  */
-export func known() {
+export func known() as list of string {
     return ["exec", "net", "sql"];
 }
 
@@ -238,7 +238,7 @@ export func known() {
  * @param name {string} the candidate capability
  * @return {bool} true when the interpreter knows it
  */
-export func isKnown(name as string) {
+export func isKnown(name as string) as bool {
     return lists.contains(known(), $name);
 }
 
@@ -392,7 +392,7 @@ func namesIn(value as string) {
  * @param source {string} the `.j` file's text
  * @return {list of string} the declared capabilities (empty when none)
  */
-export func capabilities(source as string) {
+export func capabilities(source as string) as list of string {
     def out as list of string init [];
     for (def line in headerLines($source)) {
         def value as string init valueAfter($line, CAPABILITY_KEY);
@@ -420,7 +420,7 @@ export func capabilities(source as string) {
  * @param source {string} the `.j` file's text
  * @return {string} the version constraint, or "" when absent
  */
-export func versionFloor(source as string) {
+export func versionFloor(source as string) as string {
     for (def line in headerLines($source)) {
         def value as string init valueAfter($line, VERSION_KEY);
         if (not ($value == "")) {
@@ -437,7 +437,7 @@ export func versionFloor(source as string) {
  * @param more {list of string} the capabilities to add
  * @return {list of string} the merged set
  */
-export func merge(into as list of string, more as list of string) {
+export func merge(into as list of string, more as list of string) as list of string {
     def added as list of string init [];
     for (def name in $more) {
         if (not lists.contains($into, $name) and not lists.contains($added, $name)) {
@@ -454,7 +454,7 @@ export func merge(into as list of string, more as list of string) {
  * @param available {list of string} the build's capability set (`meta.CAPABILITIES`)
  * @return {list of string} the missing capabilities
  */
-export func missing(needed as list of string, available as list of string) {
+export func missing(needed as list of string, available as list of string) as list of string {
     def out as list of string init [];
     for (def name in $needed) {
         if (not lists.contains($available, $name)) {

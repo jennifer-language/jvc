@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * A thin wrapper over the `git` binary: the few plumbing calls jvc needs to
@@ -181,7 +181,7 @@ export def struct Result {
  * with an actionable message rather than letting every git call fail obscurely.
  * @return {bool} true when `git --version` succeeds
  */
-export func isAvailable() {
+export func isAvailable() as bool {
     return availableAt(GIT);
 }
 
@@ -206,7 +206,7 @@ func availableAt(exe as string) {
  * @return {Result} the outcome
  * @throws {Error} kind "timeout" when git did not finish within the limit
  */
-export func run(argv as list of string) {
+export func run(argv as list of string) as Result {
     return runFor($argv, limitOf($argv));
 }
 
@@ -216,7 +216,7 @@ export func run(argv as list of string) {
  * @param argv {list of string} the full argv
  * @return {string} the command, e.g. "fetch", or "" when there is none
  */
-export func commandOf(argv as list of string) {
+export func commandOf(argv as list of string) as string {
     def at as int init lists.indexOf($argv, GIT);
     if ($at < 0) {
         return "";
@@ -243,7 +243,7 @@ export func commandOf(argv as list of string) {
  * @param argv {list of string} the full argv
  * @return {int} the limit in seconds
  */
-export func limitOf(argv as list of string) {
+export func limitOf(argv as list of string) as int {
     if (lists.contains(NETWORK_COMMANDS, commandOf($argv))) {
         return NETWORK_SECONDS;
     }
@@ -273,7 +273,7 @@ func stoppedError(argv as list of string, seconds as int) {
  * @return {Result} the outcome
  * @throws {Error} kind "timeout" when git did not finish within the limit
  */
-export func runFor(argv as list of string, seconds as int) {
+export func runFor(argv as list of string, seconds as int) as Result {
     def done as deadline.Run;
     try {
         $done = deadline.runBytesWithin($argv, $seconds);
@@ -342,7 +342,7 @@ export func runFor(argv as list of string, seconds as int) {
  * @param text {string} the standard error captured from a git command
  * @return {bool} true when the text carries an ambiguity warning
  */
-export func isAmbiguousRef(text as string) {
+export func isAmbiguousRef(text as string) as bool {
     return strings.contains($text, "is ambiguous");
 }
 
@@ -356,7 +356,7 @@ export func isAmbiguousRef(text as string) {
  * @param name {string} the ref name to judge
  * @return {bool} true when the name is hex of an object-id length
  */
-export func looksLikeObjectId(name as string) {
+export func looksLikeObjectId(name as string) as bool {
     # 64 is a SHA-256 repository's full id; a SHA-1 one tops out at 40.
     if (len($name) < 4 or len($name) > 64) {
         return false;
@@ -392,7 +392,7 @@ export func looksLikeObjectId(name as string) {
  * @param url {string} the remote git URL from a manifest or a version record
  * @return {string} the reason the URL is refused, or "" when it is acceptable
  */
-export func remoteProblem(url as string) {
+export func remoteProblem(url as string) as string {
     def u as string init $url;
     if (strings.trim($u) == "") {
         return "an empty git URL names no repository";
@@ -435,7 +435,7 @@ export func remoteProblem(url as string) {
  * @param url {string} the git URL as received
  * @return {bool} true when it names a remote transport
  */
-export func isNetworkRemote(url as string) {
+export func isNetworkRemote(url as string) as bool {
     def u as string init strings.lower($url);
     for (def scheme in ["https://", "http://", "ssh://", "git://"]) {
         if (strings.startsWith($u, $scheme)) {
@@ -475,7 +475,7 @@ func isTransportName(text as string) {
  * @param dir {string} the cache directory to create (absent or empty)
  * @return {list of string} the git argv
  */
-export func cloneArgv(url as string, dir as string) {
+export func cloneArgv(url as string, dir as string) as list of string {
     return withArgs(isolatedGit(), ["clone", "--bare", "--quiet", "--", $url, $dir]);
 }
 
@@ -491,7 +491,7 @@ export func cloneArgv(url as string, dir as string) {
  * @param dir {string} the cache directory
  * @return {list of string} the git argv
  */
-export func fetchArgv(dir as string) {
+export func fetchArgv(dir as string) as list of string {
     return withArgs(
         mirrorGit($dir),
         [
@@ -511,7 +511,7 @@ export func fetchArgv(dir as string) {
  * @param key {string} the config key, e.g. "jvc.url"
  * @return {list of string} the git argv
  */
-export func configGetArgv(dir as string, key as string) {
+export func configGetArgv(dir as string, key as string) as list of string {
     return withArgs(mirrorGit($dir), ["config", "--get-all", $key]);
 }
 
@@ -522,7 +522,7 @@ export func configGetArgv(dir as string, key as string) {
  * @param value {string} the value
  * @return {list of string} the git argv
  */
-export func configSetArgv(dir as string, key as string, value as string) {
+export func configSetArgv(dir as string, key as string, value as string) as list of string {
     return withArgs(mirrorGit($dir), ["config", "--replace-all", $key, $value]);
 }
 
@@ -532,7 +532,7 @@ export func configSetArgv(dir as string, key as string, value as string) {
  * @param dir {string} the cache directory
  * @return {list of string} the git argv
  */
-export func tagCommitsArgv(dir as string) {
+export func tagCommitsArgv(dir as string) as list of string {
     return withArgs(
         mirrorGit($dir),
         [
@@ -566,7 +566,7 @@ export def struct TagCommit {
  * @param output {string} the command's standard output
  * @return {list of TagCommit} one entry per tag, in git's order
  */
-export func parseTagCommits(output as string) {
+export func parseTagCommits(output as string) as list of TagCommit {
     def out as list of TagCommit init [];
     for (def line in strings.split($output, "\n")) {
         if (strings.trim($line) == "") {
@@ -602,7 +602,7 @@ export func parseTagCommits(output as string) {
  * @param dir {string} the working tree
  * @return {list of string} the git argv
  */
-export func lsTagsArgv(dir as string) {
+export func lsTagsArgv(dir as string) as list of string {
     return withArgs(isolatedGit(), ["-C", $dir, "tag", "--list"]);
 }
 
@@ -621,7 +621,7 @@ export func lsTagsArgv(dir as string) {
  * @param tag {string} the tag name
  * @return {string} the unambiguous ref path for that tag
  */
-export func tagRef(tag as string) {
+export func tagRef(tag as string) as string {
     if (strings.startsWith($tag, "refs/")) {
         return $tag;
     }
@@ -636,7 +636,7 @@ export func tagRef(tag as string) {
  * @param path {string} the repository-relative file path
  * @return {list of string} the git argv
  */
-export func showArgv(dir as string, ref as string, path as string) {
+export func showArgv(dir as string, ref as string, path as string) as list of string {
     return withArgs(mirrorGit($dir), ["show", $ref + ":" + $path]);
 }
 
@@ -647,7 +647,7 @@ export func showArgv(dir as string, ref as string, path as string) {
  * @param dir {string} the bare mirror (the git directory itself)
  * @return {list of string} the git argv
  */
-export func catFileArgv(dir as string) {
+export func catFileArgv(dir as string) as list of string {
     return withArgs(mirrorGit($dir), ["cat-file", "--batch"]);
 }
 
@@ -701,7 +701,7 @@ func blobsFailed(message as string) {
  * @param specs {list of string} the object names to read
  * @return {Blobs} the objects, or the reason they could not be read
  */
-export func readBlobs(dir as string, specs as list of string) {
+export func readBlobs(dir as string, specs as list of string) as Blobs {
     def none as list of Blob init [];
     if (len($specs) == 0) {
         return Blobs{ok: true, blobs: $none, error: ""};
@@ -794,7 +794,7 @@ func textOrEmpty(b as bytes) {
  * @param specs {list of string} the object names, in the order they were sent
  * @return {Blobs} one Blob per name, or the reason the output does not parse
  */
-export func parseBlobs(output as bytes, specs as list of string) {
+export func parseBlobs(output as bytes, specs as list of string) as Blobs {
     def out as list of Blob init [];
     def nl as bytes init encoding.encode("utf-8", "\n");
     def pos as int init 0;
@@ -855,7 +855,7 @@ export func parseBlobs(output as bytes, specs as list of string) {
  * @param ref {string} the tag, branch, or commit
  * @return {list of string} the git argv
  */
-export func revParseArgv(dir as string, ref as string) {
+export func revParseArgv(dir as string, ref as string) as list of string {
     # Single-quoted: a double-quoted "^{commit}" would lex `{` as an
     # interpolation slot.
     return withArgs(mirrorGit($dir), ["rev-parse", $ref + '^{commit}']);
@@ -870,7 +870,7 @@ export func revParseArgv(dir as string, ref as string) {
  * @param outFile {string} the tar file to write
  * @return {list of string} the git argv
  */
-export func archiveArgv(dir as string, ref as string, outFile as string) {
+export func archiveArgv(dir as string, ref as string, outFile as string) as list of string {
     return withArgs(mirrorGit($dir), ["archive", "--format=tar", "--output=" + $outFile, $ref]);
 }
 
@@ -889,7 +889,7 @@ export func archivePathsArgv(
     dir as string,
     ref as string,
     outFile as string,
-    paths as list of string) {
+    paths as list of string) as list of string {
     return withArgs(
         mirrorGit($dir),
         lists.concat(["archive", "--format=tar", "--output=" + $outFile, $ref, "--"], $paths));
@@ -902,7 +902,7 @@ export func archivePathsArgv(
  * @param ref {string} the tag, branch, or commit
  * @return {list of string} the git argv
  */
-export func topLevelArgv(dir as string, ref as string) {
+export func topLevelArgv(dir as string, ref as string) as list of string {
     return withArgs(mirrorGit($dir), ["ls-tree", "--name-only", $ref]);
 }
 
@@ -917,7 +917,7 @@ export def const MAX_ARCHIVE_BYTES as int init 67108864;
  * @return {bytes} its contents
  * @throws {Error} kind "limit" past the cap
  */
-export func readArchive(file as string, what as string) {
+export func readArchive(file as string, what as string) as bytes {
     def size as int init fs.stat($file).size;
     if ($size > MAX_ARCHIVE_BYTES) {
         throw Error{
@@ -939,7 +939,7 @@ export func readArchive(file as string, what as string) {
  * @param output {string} the command's standard output
  * @return {list of string} the tag names
  */
-export func parseTags(output as string) {
+export func parseTags(output as string) as list of string {
     def out as list of string init [];
     for (def line in strings.split($output, "\n")) {
         def tag as string init strings.trim($line);
@@ -960,7 +960,7 @@ export func parseTags(output as string) {
  * @param tag {string} the git tag
  * @return {string} the SemVer version, or "" when the tag is not one
  */
-export func versionOfTag(tag as string) {
+export func versionOfTag(tag as string) as string {
     def v as string init $tag;
     if (strings.startsWith($v, "v")) {
         $v = $v[1..len($v)];
@@ -979,7 +979,7 @@ export func versionOfTag(tag as string) {
  * @param url {string} the remote git URL
  * @return {string} the directory name
  */
-export func cacheDirName(url as string) {
+export func cacheDirName(url as string) as string {
     def digest as string init encoding.toText(
         "hex",
         hash.compute("sha256", encoding.encode("utf-8", $url)));
@@ -1006,7 +1006,7 @@ export func cacheDirName(url as string) {
  * @param remote {string} the remote's name, usually "origin"
  * @return {list of string} the git argv
  */
-export func remoteUrlArgv(dir as string, remote as string) {
+export func remoteUrlArgv(dir as string, remote as string) as list of string {
     return [GIT, "-C", $dir, "remote", "get-url", $remote];
 }
 
@@ -1016,7 +1016,7 @@ export func remoteUrlArgv(dir as string, remote as string) {
  * @param ref {string} the commit-ish, usually "HEAD"
  * @return {list of string} the git argv
  */
-export func tagsAtArgv(dir as string, ref as string) {
+export func tagsAtArgv(dir as string, ref as string) as list of string {
     return [GIT, "-C", $dir, "tag", "--points-at", $ref];
 }
 
@@ -1027,7 +1027,7 @@ export func tagsAtArgv(dir as string, ref as string) {
  * @param tag {string} the tag name
  * @return {list of string} the git argv
  */
-export func tagCommitArgv(dir as string, tag as string) {
+export func tagCommitArgv(dir as string, tag as string) as list of string {
     return [GIT, "-C", $dir, "rev-parse", "--verify", "--quiet", tagRef($tag) + '^{commit}'];
 }
 
@@ -1038,7 +1038,7 @@ export func tagCommitArgv(dir as string, tag as string) {
  * @param tag {string} the tag name
  * @return {list of string} the git argv
  */
-export func tagHeadCountsArgv(dir as string, tag as string) {
+export func tagHeadCountsArgv(dir as string, tag as string) as list of string {
     return [
         GIT,
         "-C",
@@ -1065,7 +1065,7 @@ export func tagHeadCountsArgv(dir as string, tag as string) {
  * @return {string} an http(s) (or anonymous `git://`) URL with no
  *     credentials, or "" for a local path or any form a registry cannot read
  */
-export func httpsRemote(url as string) {
+export func httpsRemote(url as string) as string {
     def out as string init strings.trim($url);
     def scheme as int init strings.indexOf($out, "://");
     if ($scheme < 0) {
@@ -1149,7 +1149,7 @@ func withoutPort(host as string) {
  * @param tag {string} the tag to look for
  * @return {list of string} the git argv
  */
-export func lsRemoteTagArgv(dir as string, remote as string, tag as string) {
+export func lsRemoteTagArgv(dir as string, remote as string, tag as string) as list of string {
     return [GIT, "-C", $dir, "ls-remote", "--tags", $remote, "refs/tags/" + $tag];
 }
 
@@ -1164,7 +1164,7 @@ export func lsRemoteTagArgv(dir as string, remote as string, tag as string) {
  * @param tags {list of string} the repository's existing tags
  * @return {string} `"v"` when the prefixed spelling leads, otherwise `""`
  */
-export func tagPrefix(tags as list of string) {
+export func tagPrefix(tags as list of string) as string {
     def prefixed as int init 0;
     def bare as int init 0;
     for (def tag in $tags) {
@@ -1188,7 +1188,7 @@ export func tagPrefix(tags as list of string) {
  * @param dir {string} the working tree
  * @return {list of string} the git argv
  */
-export func remotesArgv(dir as string) {
+export func remotesArgv(dir as string) as list of string {
     return [GIT, "-C", $dir, "remote"];
 }
 
@@ -1198,7 +1198,7 @@ export func remotesArgv(dir as string) {
  * @param url {string} the remote URL, in either the ssh or the https spelling
  * @return {string} the hostname, or "" when there is none to read
  */
-export func hostOfRemote(url as string) {
+export func hostOfRemote(url as string) as string {
     def out as string init httpsRemote(strings.trim($url));
     def scheme as int init strings.indexOf($out, "://");
     if ($scheme < 0) {

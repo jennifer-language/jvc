@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * What jvc is, as it tells others: its version, and the `User-Agent` every
@@ -40,7 +40,7 @@ export def const USER_AGENT as string init "jvc/" + VERSION + " (" + NAME + "; +
  * its own headers to.
  * @return {map of string to string} the headers every request starts from
  */
-export func headers() {
+export func headers() as map of string to string {
     def out as map of string to string init {};
     $out["User-Agent"] = USER_AGENT;
     return $out;

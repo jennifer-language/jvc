@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * What `jvc trust` needs to know about the repository it binds: the forge's
@@ -65,7 +65,7 @@ export def struct Workflow {
  * @param text {string} the argument as given
  * @return {string} the `owner/name` path, or "" when it is not one
  */
-export func repositoryPath(text as string) {
+export func repositoryPath(text as string) as string {
     def p as string init strings.trim($text);
     for (def prefix in ["https://github.com/", "http://github.com/", "git@github.com:"]) {
         if (strings.startsWith(strings.lower($p), $prefix)) {
@@ -110,7 +110,7 @@ func isPathPart(part as string) {
  * @param id {string} the candidate
  * @return {bool} true when it can be registered as an id
  */
-export func isRepositoryId(id as string) {
+export func isRepositoryId(id as string) as bool {
     if (len($id) == 0 or len($id) > 18) {
         return false;
     }
@@ -131,7 +131,7 @@ export func isRepositoryId(id as string) {
  * @param path {string} the `owner/name` path
  * @return {Repository} the repository, or why it could not be read
  */
-export func githubRepository(api as string, path as string) {
+export func githubRepository(api as string, path as string) as Repository {
     def headers as map of string to string init about.headers();
     $headers["Accept"] = "application/vnd.github+json";
     def resp as http.Response;
@@ -151,7 +151,7 @@ export func githubRepository(api as string, path as string) {
  * @param path {string} the path that was asked for, for the messages
  * @return {Repository} the repository, or why the answer is not one
  */
-export func repositoryOf(status as int, body as string, path as string) {
+export func repositoryOf(status as int, body as string, path as string) as Repository {
     if ($status == 404) {
         return failed("GitHub has no public repository " + $path +
             " (for a private one, pass --repository-id)");
@@ -201,7 +201,7 @@ func failed(why as string) {
  * @param workflow {string} the workflow as given
  * @return {Workflow} the claim, or why it could not be formed
  */
-export func workflowClaim(provider as string, repo as string, workflow as string) {
+export func workflowClaim(provider as string, repo as string, workflow as string) as Workflow {
     def w as string init strings.trim($workflow);
     if ($w == "" or not ($provider == GITHUB_ACTIONS)) {
         return Workflow{workflow: $w, error: ""};

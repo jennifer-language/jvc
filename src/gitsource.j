@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * A git remote as a deck source: the second way to fill a `catalog`, beside the
@@ -88,7 +88,7 @@ func skippedTag(tag as string, why as string) {
  * @return {string} the cache root directory
  * @throws {Error} kind "cache" when HOME, XDG_CACHE_HOME and JVC_CACHE are all unset
  */
-export func cacheRoot() {
+export func cacheRoot() as string {
     def explicit as string init os.getEnv("JVC_CACHE");
     if (not ($explicit == "")) {
         return $explicit;
@@ -117,7 +117,7 @@ export func cacheRoot() {
  * @param url {string} the remote git URL
  * @return {string} the mirror directory
  */
-export func mirrorDir(root as string, url as string) {
+export func mirrorDir(root as string, url as string) as string {
     return path.join($root, "git", git.cacheDirName($url));
 }
 
@@ -133,7 +133,7 @@ export func mirrorDir(root as string, url as string) {
  * @param url {string} the remote git URL
  * @return {git.Result} the git outcome
  */
-export func ensureMirror(root as string, url as string) {
+export func ensureMirror(root as string, url as string) as git.Result {
     def problem as string init git.remoteProblem($url);
     if (not ($problem == "")) {
         return git.Result{ok: false, output: "", error: $problem, warning: ""};
@@ -172,7 +172,7 @@ def const MIRROR_URL_KEY as string init "jvc.url";
  * @param url {string} the remote git URL
  * @return {bool} true when the mirror belongs to url
  */
-export func mirrorHolds(dir as string, url as string) {
+export func mirrorHolds(dir as string, url as string) as bool {
     def r as git.Result init git.run(git.configGetArgv($dir, MIRROR_URL_KEY));
     return $r.ok and $r.output == $url;
 }
@@ -269,7 +269,7 @@ func removeQuietly(target as string) {
  * @param tags {list of string} every tag in the repository
  * @return {list of string} the version tags
  */
-export func versionTags(tags as list of string) {
+export func versionTags(tags as list of string) as list of string {
     def out as list of string init [];
     for (def tag in $tags) {
         if (semver.isValid(git.versionOfTag($tag))) {
@@ -451,7 +451,7 @@ func readBlobsBatched(dir as string, specs as list of string) {
  * @throws {Error} kind "limit" past `MAX_VERSION_TAGS`; kind "timeout" when
  *     git does not finish in time
  */
-export func candidates(root as string, url as string, name as string) {
+export func candidates(root as string, url as string, name as string) as Fetch {
     if (not git.isAvailable()) {
         return failed("git is not on PATH, so " + $name + " cannot be sourced from " + $url);
     }
@@ -551,7 +551,7 @@ export func candidates(root as string, url as string, name as string) {
  * @param s {string} the value recorded as the pin
  * @return {bool} true when it identifies exactly one commit
  */
-export func isCommit(s as string) {
+export func isCommit(s as string) as bool {
     if (not (len($s) == 40) and not (len($s) == 64)) {
         return false;
     }
@@ -595,7 +595,7 @@ export def const MISSING as string init "missing";
  * @param commit {string} the full commit id demanded (40 or 64 hex digits)
  * @return {string} `HELD`, `AMBIGUOUS`, or `MISSING`
  */
-export func commitState(dir as string, commit as string) {
+export func commitState(dir as string, commit as string) as string {
     def r as git.Result init git.run(git.revParseArgv($dir, $commit));
     if (not $r.ok) {
         return MISSING;
@@ -619,7 +619,7 @@ export func commitState(dir as string, commit as string) {
  * @param commit {string} the full commit id demanded (40 or 64 hex digits)
  * @return {bool} true only when the mirror holds that exact commit and no ref shares its name
  */
-export func hasCommit(dir as string, commit as string) {
+export func hasCommit(dir as string, commit as string) as bool {
     return commitState($dir, $commit) == HELD;
 }
 
@@ -633,7 +633,7 @@ export func hasCommit(dir as string, commit as string) {
  * @return {bytes} the tar archive of that commit's tree
  * @throws {Error} kind "git" when the archive cannot be produced
  */
-export func archiveBytes(root as string, cand as catalog.Candidate) {
+export func archiveBytes(root as string, cand as catalog.Candidate) as bytes {
     return archiveCommit(requirePinned($root, $cand), $cand, "");
 }
 
@@ -649,7 +649,7 @@ export func archiveBytes(root as string, cand as catalog.Candidate) {
  * @throws {Error} kind "git" when the pin is not a commit, the repository
  *     cannot be reached, or it cannot produce that commit unambiguously
  */
-export func requirePinned(root as string, cand as catalog.Candidate) {
+export func requirePinned(root as string, cand as catalog.Candidate) as string {
     # A conforming registry never stores a `ref` shaped like an object id
     # (server specification 3), so a record carrying one is non-conforming or
     # tampered with; such a ref can stand in front of the object it imitates.

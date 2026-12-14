@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Which registry a deck comes from: the manifest's `[registries]` table, read
@@ -45,7 +45,7 @@ export def const CATCH_ALL as string init "*";
  * @param name {string} the deck name
  * @return {string} the key to look for, or "" when only the catch-all applies
  */
-export func patternFor(name as string) {
+export func patternFor(name as string) as string {
     def folded as string init deckname.fold($name);
     if (not deckname.isScoped($folded)) {
         return "";
@@ -82,7 +82,7 @@ func isAscii(s as string) {
  * @param pattern {string} the key as written in the manifest
  * @return {bool} true when the mapping will ever consult it
  */
-export func isPattern(pattern as string) {
+export func isPattern(pattern as string) as bool {
     if ($pattern == CATCH_ALL) {
         return true;
     }
@@ -115,7 +115,7 @@ export func isPattern(pattern as string) {
 export func registryFor(
     registries as list of manifest.Dependency,
     name as string,
-    fallback as string) {
+    fallback as string) as string {
     # Keys are compared folded. The verbs write them folded, but a hand-edited
     # `"@Acme/*"` would otherwise never equal the folded `@acme/*` it is meant
     # for, and the scope would silently fall through to the catch-all: the
@@ -142,7 +142,7 @@ export func registryFor(
  * @param url {string} the registry it was looked for at
  * @return {string} the failure message
  */
-export func missMessage(name as string, url as string) {
+export func missMessage(name as string, url as string) as string {
     return "no such deck at " + $url + ": " + $name +
         " (a scope resolves at exactly one registry, so no other was tried)";
 }
@@ -179,7 +179,7 @@ func registryKey(url as string) {
  * @param b {string} the other
  * @return {bool} true when they address one registry
  */
-export func sameRegistry(a as string, b as string) {
+export func sameRegistry(a as string, b as string) as bool {
     return registryKey($a) == registryKey($b);
 }
 
@@ -210,7 +210,7 @@ export func shadowed(
     registries as list of manifest.Dependency,
     locked as map of string to string,
     pattern as string,
-    url as string) {
+    url as string) as list of string {
     def after as list of manifest.Dependency init manifest.depListSet($registries, $pattern, $url);
     def out as list of string init [];
     for (def name in $locked) {
@@ -235,7 +235,7 @@ export func shadowed(
  * @param name {string} the deck name
  * @return {bool} true when that key governs that deck
  */
-export func matches(pattern as string, name as string) {
+export func matches(pattern as string, name as string) as bool {
     if ($pattern == CATCH_ALL) {
         return true;
     }

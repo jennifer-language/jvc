@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The one check of a loaded manifest's contents, shared by every verb that
@@ -55,7 +55,7 @@ import "./safepath.j" as safepath;
  * @param m {manifest.Manifest} the loaded manifest
  * @return {list of string} the problems, empty when the manifest is usable
  */
-export func problems(m as manifest.Manifest) {
+export func problems(m as manifest.Manifest) as list of string {
     def out as list of string init [];
     $out = lists.concat($out, constraintProblems("decks", $m.decks));
     $out = lists.concat($out, constraintProblems("dev-decks", $m.devDecks));
@@ -107,7 +107,7 @@ export func problems(m as manifest.Manifest) {
  * @param registries {list of manifest.Dependency} the `[registries]` entries
  * @return {list of string} the problems, empty when the table is usable
  */
-export func registryProblems(registries as list of manifest.Dependency) {
+export func registryProblems(registries as list of manifest.Dependency) as list of string {
     def out as list of string init [];
     def seen as map of string to string init {};
     for (def dep in $registries) {
@@ -156,7 +156,7 @@ func keySuggestion(key as string) {
  * @param url {string} the mapping value
  * @return {bool} true when it can be a registry's base URL
  */
-export func isRegistryUrl(url as string) {
+export func isRegistryUrl(url as string) as bool {
     return registryUrlProblem($url) == "";
 }
 
@@ -173,7 +173,7 @@ export func isRegistryUrl(url as string) {
  * @param url {string} the text as given (not trimmed)
  * @return {string} the reason, or ""
  */
-export func registryUrlProblem(url as string) {
+export func registryUrlProblem(url as string) as string {
     for (def ch in strings.chars($url)) {
         def code as int init convert.toCodepoint($ch);
         if ($code <= 0x20 or ($code >= 0x7f and $code <= 0x9f)) {

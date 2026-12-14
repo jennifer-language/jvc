@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Authorising a write when there is nobody at a browser: the two
@@ -128,7 +128,7 @@ export def struct Grant {
  * mechanism".
  * @return {Grant} an empty grant
  */
-export func noGrant() {
+export func noGrant() as Grant {
     return Grant{token: "", mechanism: "", found: false, refreshable: false, error: ""};
 }
 
@@ -139,7 +139,7 @@ export func noGrant() {
  * @param message {string} what went wrong
  * @return {Grant} a failed grant
  */
-export func failedGrant(message as string) {
+export func failedGrant(message as string) as Grant {
     return Grant{token: "", mechanism: "", found: false, refreshable: false, error: $message};
 }
 
@@ -150,7 +150,7 @@ export func failedGrant(message as string) {
  * @param refreshable {bool} whether a `401` should try a refresh
  * @return {Grant} the grant
  */
-export func heldGrant(token as string, mechanism as string, refreshable as bool) {
+export func heldGrant(token as string, mechanism as string, refreshable as bool) as Grant {
     return Grant{
         token: $token,
         mechanism: $mechanism,
@@ -165,7 +165,7 @@ export func heldGrant(token as string, mechanism as string, refreshable as bool)
  * rather than from the terminal.
  * @return {bool} true when a known CI variable is set to anything non-empty
  */
-export func inCi() {
+export func inCi() as bool {
     for (def name in CI_VARS) {
         if (not (strings.trim(os.getEnv($name)) == "")) {
             return true;
@@ -186,7 +186,7 @@ export func inCi() {
  * pipeline that allocates a pty is still a pipeline.
  * @return {bool} true when a device code would reach somebody
  */
-export func isInteractive() {
+export func isInteractive() as bool {
     if (inCi()) {
         return false;
     }
@@ -201,7 +201,7 @@ export func isInteractive() {
  * and compared against what the registry says it accepts.
  * @return {string} the provider name, or "" when this is not such a job
  */
-export func identityProvider() {
+export func identityProvider() as string {
     if (strings.trim(os.getEnv(GH_URL_VAR)) == "") {
         return "";
     }
@@ -226,7 +226,7 @@ export func identityProvider() {
  * @param provider {string} this job's provider, as `identityProvider` names it
  * @return {bool} true when the list is empty or names the provider's family
  */
-export func providerAccepted(providers as list of string, provider as string) {
+export func providerAccepted(providers as list of string, provider as string) as bool {
     if (len($providers) == 0) {
         return true;
     }
@@ -265,7 +265,7 @@ func providerFamily(name as string) {
  * @param audience {string} the audience the registry advertised
  * @return {string} the URL to fetch
  */
-export func mintUrl(requestUrl as string, audience as string) {
+export func mintUrl(requestUrl as string, audience as string) as string {
     def joiner as string init "?";
     if (strings.indexOf($requestUrl, "?") >= 0) {
         $joiner = "&";
@@ -278,7 +278,7 @@ export func mintUrl(requestUrl as string, audience as string) {
  * @param body {string} the JSON body
  * @return {string} the token, or "" when the body carries none
  */
-export func parseMintReply(body as string) {
+export func parseMintReply(body as string) as string {
     try {
         def doc as json.Value init json.decode($body);
         if (not json.has($doc, "/value")) {
@@ -299,7 +299,7 @@ export func parseMintReply(body as string) {
  * @return {string} the origin, or "" when url is not a registry base URL
  *     (`manifestcheck.registryUrlProblem`) or its port is not 1 to 65535
  */
-export func origin(url as string) {
+export func origin(url as string) as string {
     if (not (manifestcheck.registryUrlProblem($url) == "")) {
         return "";
     }
@@ -375,7 +375,7 @@ func canonicalPort(text as string) {
  * @param audience {string} the advertised `auth.trustedPublishing.audience`
  * @return {string} the refusal, or ""
  */
-export func audienceProblem(base as string, audience as string) {
+export func audienceProblem(base as string, audience as string) as string {
     def want as string init origin($base);
     if (not ($want == "") and $audience == $want) {
         return "";
@@ -408,7 +408,7 @@ export func audienceProblem(base as string, audience as string) {
  * @param audience {string} the audience from `auth.trustedPublishing.audience`
  * @return {Grant} the identity token, nothing when this is not a CI job, or a failure
  */
-export func trustedGrant(base as string, audience as string) {
+export func trustedGrant(base as string, audience as string) as Grant {
     if (identityProvider() == "") {
         return noGrant();
     }
@@ -457,7 +457,7 @@ func emptyResponse() {
  * exactly as long as the command.
  * @return {Grant} the token, or nothing when the variable is unset
  */
-export func environmentGrant() {
+export func environmentGrant() as Grant {
     def token as string init strings.trim(os.getEnv(ENV_TOKEN));
     if ($token == "") {
         return noGrant();
@@ -477,7 +477,7 @@ export func environmentGrant() {
  * @param base {string} the registry the request is going to
  * @return {Grant} the token, or nothing when unset or pinned elsewhere
  */
-export func environmentGrantFor(base as string) {
+export func environmentGrantFor(base as string) as Grant {
     def pinned as string init strings.trim(os.getEnv(ENV_TOKEN_REGISTRY));
     if (not ($pinned == "") and not scopemap.sameRegistry($pinned, $base)) {
         return noGrant();
@@ -491,7 +491,7 @@ export func environmentGrantFor(base as string) {
  * @param grant {Grant} the grant that authorised the write
  * @return {string} a one-line report, or "" when nothing authorised it
  */
-export func describe(grant as Grant) {
+export func describe(grant as Grant) as string {
     if (not $grant.found) {
         return "";
     }

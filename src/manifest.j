@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The deck manifest: the file that declares a deck's identity and its
@@ -109,7 +109,7 @@ export def struct Manifest {
  * @param version {string} the initial version
  * @return {Manifest} a fresh manifest with empty sections
  */
-export func empty(name as string, version as string) {
+export func empty(name as string, version as string) as Manifest {
     def noStrings as list of string init [];
     def noUrls as map of string to string init {};
     def pkg as Package init Package{
@@ -312,7 +312,7 @@ func fieldWhere(pointer as string) {
  * @return {string} the format id, "toml", "yaml", or "json"
  * @throws {Error} kind "manifest" for an unsupported or unknown extension
  */
-export func detectFormat(path as string) {
+export func detectFormat(path as string) as string {
     if (strings.endsWith($path, ".toml")) {
         return "toml";
     }
@@ -700,7 +700,7 @@ func parseJson(text as string) {
  * @return {Manifest} the decoded manifest
  * @throws {Error} kind "manifest" for any of those, or an unknown format
  */
-export func parse(text as string, format as string) {
+export func parse(text as string, format as string) as Manifest {
     if ($format == "toml") {
         return parseToml($text);
     }
@@ -877,7 +877,7 @@ func encodeJson(m as Manifest) {
  * @return {string} the encoded manifest text
  * @throws {Error} kind "manifest" for an unknown format
  */
-export func encode(m as Manifest, format as string) {
+export func encode(m as Manifest, format as string) as string {
     if ($format == "toml") {
         return encodeToml($m);
     }
@@ -898,7 +898,7 @@ export func encode(m as Manifest, format as string) {
  * @throws {Error} kind "manifest" for an unsupported format or bad content; the
  *     `fs` error when the file cannot be read
  */
-export func load(path as string) {
+export func load(path as string) as Manifest {
     def format as string init detectFormat($path);
     def text as string init fs.readString($path);
     try {
@@ -921,7 +921,7 @@ export func load(path as string) {
  * @throws {Error} kind "manifest", naming the file, for an undecodable document
  *     or a bad `[registries]`; the `fs` error when the file cannot be read
  */
-export func loadRegistries(path as string) {
+export func loadRegistries(path as string) as list of Dependency {
     def format as string init detectFormat($path);
     def text as string init fs.readString($path);
     try {
@@ -969,7 +969,7 @@ func named(path as string, err as Error) {
  * @throws {Error} kind "manifest" for an unsupported format; the `fs` error when
  *     the file cannot be written
  */
-export func save(m as Manifest, path as string) {
+export func save(m as Manifest, path as string) as null {
     fs.writeString($path, encode($m, detectFormat($path)));
 }
 
@@ -979,7 +979,7 @@ export func save(m as Manifest, path as string) {
  * more than one of them is an error.
  * @return {list of string} `deck.toml`, `deck.yaml`, `deck.yml`, `deck.json`
  */
-export func manifestNames() {
+export func manifestNames() as list of string {
     def names as list of string init [MANIFEST_TOML, MANIFEST_YAML, MANIFEST_YML, MANIFEST_JSON];
     return $names;
 }
@@ -991,7 +991,7 @@ export func manifestNames() {
  * @return {string} the manifest path, or "" if none found
  * @throws {Error} kind "manifest" when more than one deck manifest exists
  */
-export func findManifest(dir as string) {
+export func findManifest(dir as string) as string {
     def present as list of string init [];
     for (def name in manifestNames()) {
         def p as string init $dir + "/" + $name;
@@ -1035,7 +1035,7 @@ func sameName(a as string, b as string) {
  * @param name {string} the name to find
  * @return {bool} true when an entry with that name is present
  */
-export func depListHas(deps as list of Dependency, name as string) {
+export func depListHas(deps as list of Dependency, name as string) as bool {
     for (def dep in $deps) {
         if (sameName($dep.name, $name)) {
             return true;
@@ -1051,7 +1051,7 @@ export func depListHas(deps as list of Dependency, name as string) {
  * @param name {string} the name to find
  * @return {string} the bound value, or "" if absent
  */
-export func depListGet(deps as list of Dependency, name as string) {
+export func depListGet(deps as list of Dependency, name as string) as string {
     for (def dep in $deps) {
         if (sameName($dep.name, $name)) {
             return $dep.constraint;
@@ -1069,7 +1069,10 @@ export func depListGet(deps as list of Dependency, name as string) {
  * @param constraint {string} the constraint or version to bind
  * @return {list of Dependency} a new list with the binding set
  */
-export func depListSet(deps as list of Dependency, name as string, constraint as string) {
+export func depListSet(
+    deps as list of Dependency,
+    name as string,
+    constraint as string) as list of Dependency {
     def out as list of Dependency init [];
     def replaced as bool init false;
     for (def dep in $deps) {
@@ -1093,7 +1096,7 @@ export func depListSet(deps as list of Dependency, name as string, constraint as
  * @param name {string} the name to remove
  * @return {list of Dependency} a new list without that entry
  */
-export func depListRemove(deps as list of Dependency, name as string) {
+export func depListRemove(deps as list of Dependency, name as string) as list of Dependency {
     def out as list of Dependency init [];
     for (def dep in $deps) {
         if (not sameName($dep.name, $name)) {
@@ -1111,7 +1114,7 @@ export func depListRemove(deps as list of Dependency, name as string) {
  * @param name {string} the deck name
  * @return {bool} true when a runtime dependency with that name is present
  */
-export func hasDependency(m as Manifest, name as string) {
+export func hasDependency(m as Manifest, name as string) as bool {
     return depListHas($m.decks, $name);
 }
 
@@ -1121,7 +1124,7 @@ export func hasDependency(m as Manifest, name as string) {
  * @param name {string} the deck name
  * @return {string} the version constraint, or "" if absent
  */
-export func getConstraint(m as Manifest, name as string) {
+export func getConstraint(m as Manifest, name as string) as string {
     return depListGet($m.decks, $name);
 }
 
@@ -1133,7 +1136,7 @@ export func getConstraint(m as Manifest, name as string) {
  * @param constraint {string} the version constraint
  * @return {Manifest} a new manifest with the requirement set
  */
-export func addDependency(m as Manifest, name as string, constraint as string) {
+export func addDependency(m as Manifest, name as string, constraint as string) as Manifest {
     def out as Manifest init $m;
     $out.decks = depListSet($m.decks, deckname.fold($name), $constraint);
     return $out;
@@ -1145,7 +1148,7 @@ export func addDependency(m as Manifest, name as string, constraint as string) {
  * @param name {string} the deck name to remove
  * @return {Manifest} a new manifest without that requirement
  */
-export func removeDependency(m as Manifest, name as string) {
+export func removeDependency(m as Manifest, name as string) as Manifest {
     def out as Manifest init $m;
     $out.decks = depListRemove($m.decks, $name);
     return $out;
@@ -1159,7 +1162,7 @@ export func removeDependency(m as Manifest, name as string) {
  * @param constraint {string} the version constraint
  * @return {Manifest} a new manifest with the dev requirement set
  */
-export func addDevDependency(m as Manifest, name as string, constraint as string) {
+export func addDevDependency(m as Manifest, name as string, constraint as string) as Manifest {
     def out as Manifest init $m;
     $out.devDecks = depListSet($m.devDecks, deckname.fold($name), $constraint);
     return $out;
@@ -1171,7 +1174,7 @@ export func addDevDependency(m as Manifest, name as string, constraint as string
  * @param name {string} the deck name to remove
  * @return {Manifest} a new manifest without that dev requirement
  */
-export func removeDevDependency(m as Manifest, name as string) {
+export func removeDevDependency(m as Manifest, name as string) as Manifest {
     def out as Manifest init $m;
     $out.devDecks = depListRemove($m.devDecks, $name);
     return $out;
@@ -1187,7 +1190,7 @@ export func removeDevDependency(m as Manifest, name as string) {
  * @param constraint {string} the conflicting version range (e.g. "<1.0.0", "*")
  * @return {Manifest} a new manifest with the conflict set
  */
-export func addConflict(m as Manifest, name as string, constraint as string) {
+export func addConflict(m as Manifest, name as string, constraint as string) as Manifest {
     def out as Manifest init $m;
     $out.conflicts = depListSet($m.conflicts, deckname.fold($name), $constraint);
     return $out;
@@ -1199,7 +1202,7 @@ export func addConflict(m as Manifest, name as string, constraint as string) {
  * @param name {string} the conflicting deck name to remove
  * @return {Manifest} a new manifest without that conflict
  */
-export func removeConflict(m as Manifest, name as string) {
+export func removeConflict(m as Manifest, name as string) as Manifest {
     def out as Manifest init $m;
     $out.conflicts = depListRemove($m.conflicts, $name);
     return $out;
@@ -1214,7 +1217,7 @@ export func removeConflict(m as Manifest, name as string) {
  * @param constraint {string} the interpreter version range
  * @return {Manifest} a new manifest with the engine requirement set
  */
-export func addEngine(m as Manifest, name as string, constraint as string) {
+export func addEngine(m as Manifest, name as string, constraint as string) as Manifest {
     def out as Manifest init $m;
     $out.engines = depListSet($m.engines, $name, $constraint);
     return $out;
@@ -1226,7 +1229,7 @@ export func addEngine(m as Manifest, name as string, constraint as string) {
  * @param name {string} the engine name to remove
  * @return {Manifest} a new manifest without that engine requirement
  */
-export func removeEngine(m as Manifest, name as string) {
+export func removeEngine(m as Manifest, name as string) as Manifest {
     def out as Manifest init $m;
     $out.engines = depListRemove($m.engines, $name);
     return $out;
@@ -1242,7 +1245,7 @@ export func removeEngine(m as Manifest, name as string) {
  * @param url {string} the git URL to resolve that deck's versions from
  * @return {Manifest} a new manifest with the source set
  */
-export func addSource(m as Manifest, name as string, url as string) {
+export func addSource(m as Manifest, name as string, url as string) as Manifest {
     def out as Manifest init $m;
     $out.sources = depListSet($m.sources, deckname.fold($name), $url);
     return $out;
@@ -1261,7 +1264,7 @@ export func addSource(m as Manifest, name as string, url as string) {
  * @param url {string} the registry base URL that scope resolves at
  * @return {Manifest} a new manifest with the mapping set
  */
-export func addRegistry(m as Manifest, pattern as string, url as string) {
+export func addRegistry(m as Manifest, pattern as string, url as string) as Manifest {
     # The docblock describes the patterns in prose: a slash followed by a star
     # inside a docblock opens a nested block comment.
     def out as Manifest init $m;
@@ -1278,7 +1281,7 @@ export func addRegistry(m as Manifest, pattern as string, url as string) {
  * @param pattern {string} the scope pattern to unmap
  * @return {Manifest} a new manifest without that mapping
  */
-export func removeRegistry(m as Manifest, pattern as string) {
+export func removeRegistry(m as Manifest, pattern as string) as Manifest {
     def out as Manifest init $m;
     $out.registries = depListRemove($m.registries, deckname.fold($pattern));
     return $out;
@@ -1291,7 +1294,7 @@ export func removeRegistry(m as Manifest, pattern as string) {
  * @param name {string} the deck name to un-source
  * @return {Manifest} a new manifest without that source
  */
-export func removeSource(m as Manifest, name as string) {
+export func removeSource(m as Manifest, name as string) as Manifest {
     def out as Manifest init $m;
     $out.sources = depListRemove($m.sources, $name);
     return $out;
@@ -1304,7 +1307,7 @@ export func removeSource(m as Manifest, name as string) {
  * @param name {string} the deck name
  * @return {string} the git URL, or "" when there is no source override
  */
-export func getSource(m as Manifest, name as string) {
+export func getSource(m as Manifest, name as string) as string {
     return depListGet($m.sources, $name);
 }
 
@@ -1315,7 +1318,7 @@ export func getSource(m as Manifest, name as string) {
  * @param role {string} the URL role
  * @return {string} the URL, or "" if absent
  */
-export func getUrl(m as Manifest, role as string) {
+export func getUrl(m as Manifest, role as string) as string {
     if (maps.has($m.pkg.urls, $role)) {
         return $m.pkg.urls[$role];
     }
@@ -1329,7 +1332,7 @@ export func getUrl(m as Manifest, role as string) {
  * @param url {string} the URL to bind
  * @return {Manifest} a new manifest with the URL set
  */
-export func setUrl(m as Manifest, role as string, url as string) {
+export func setUrl(m as Manifest, role as string, url as string) as Manifest {
     def out as Manifest init $m;
     $out.pkg.urls[$role] = $url;
     return $out;

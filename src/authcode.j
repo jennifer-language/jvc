@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The client half of the `authcode` login flow (client specification 5.1,
@@ -84,7 +84,7 @@ export def struct Answer {
  * 43-character form RFC 7636 section 4.1 recommends.
  * @return {string} the verifier
  */
-export func newVerifier() {
+export func newVerifier() as string {
     return unpadded(encoding.toText("base64-url", crypto.randBytes(32)));
 }
 
@@ -94,7 +94,7 @@ export func newVerifier() {
  * @param verifier {string} the code verifier
  * @return {string} the code challenge
  */
-export func challengeOf(verifier as string) {
+export func challengeOf(verifier as string) as string {
     def digest as bytes init hash.compute("sha256", encoding.encode("utf-8", $verifier));
     return unpadded(encoding.toText("base64-url", $digest));
 }
@@ -103,7 +103,7 @@ export func challengeOf(verifier as string) {
  * A fresh `state` value: 16 random bytes as unpadded base64url.
  * @return {string} the state
  */
-export func newState() {
+export func newState() as string {
     return unpadded(encoding.toText("base64-url", crypto.randBytes(16)));
 }
 
@@ -124,7 +124,7 @@ func unpadded(text as string) {
  * @param url {string} the authorize URL as advertised
  * @return {bool} true when it is safe to open
  */
-export func isBrowserUrl(url as string) {
+export func isBrowserUrl(url as string) as bool {
     if (not (strings.trim($url) == $url)) {
         return false;
     }
@@ -177,7 +177,7 @@ func hostOf(rest as string) {
  * @return {Listener} the bound listener
  * @throws {Error} when no loopback port can be bound
  */
-export func listen() {
+export func listen() as Listener {
     def srv as httpd.Server init httpd.listen("127.0.0.1:0");
     def addr as string init httpd.address($srv);
     def colon as int init strings.lastIndexOf($addr, ":");
@@ -210,7 +210,7 @@ export func answerFor(
     expected as string,
     code as string,
     error as string,
-    description as string) {
+    description as string) as Answer {
     def none as Callback init Callback{code: "", error: ""};
     if (not ($method == "GET") or not ($path == CALLBACK_PATH)) {
         return Answer{done: false, status: 404, page: "not found\n", callback: $none};
@@ -313,7 +313,7 @@ func serveCallback(srv as httpd.Server, expected as string) {
  * @param seconds {int} how long to wait
  * @return {Callback} the code, or why there is none
  */
-export func awaitCallback(l as Listener, state as string, seconds as int) {
+export func awaitCallback(l as Listener, state as string, seconds as int) as Callback {
     def srv as httpd.Server init $l.server;
     def t as task of Callback init spawn {
         return serveCallback($srv, $state);
@@ -353,7 +353,7 @@ func waitText(seconds as int) {
  * @param url {string} a URL `isBrowserUrl` accepts
  * @return {bool} true when an opener was started
  */
-export func openBrowser(url as string) {
+export func openBrowser(url as string) as bool {
     if (not isBrowserUrl($url)) {
         return false;
     }
