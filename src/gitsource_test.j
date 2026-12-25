@@ -764,11 +764,17 @@ func testGitDirInTheEnvironmentCannotRedirectTheMirror() {
     fs.removeAll($repo);
 }
 
-# interpreter names the jennifer to run a child script with, as verify.j does.
+# interpreter names the jennifer to run a child script with: $JVC_JENNIFER, else
+# the one running this suite (Linux), else the one on PATH. An interpreter of
+# another release would load this one's standard library through
+# $JENNIFER_SYSMODDIR and refuse it.
 func interpreter() {
     def explicit as string init os.getEnv("JVC_JENNIFER");
     if (not ($explicit == "")) {
         return $explicit;
+    }
+    if (fs.exists("/proc/self/exe")) {
+        return fs.realpath("/proc/self/exe");
     }
     return "jennifer";
 }

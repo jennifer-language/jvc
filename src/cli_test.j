@@ -5335,6 +5335,21 @@ func escapingRegistry(srv as httpd.Server) {
     return true;
 }
 
+# childInterpreter names the jennifer to run a child script with: $JVC_JENNIFER, else
+# the one running this suite (Linux), else the one on PATH. An interpreter of
+# another release would load this one's standard library through
+# $JENNIFER_SYSMODDIR and refuse it.
+func childInterpreter() {
+    def explicit as string init os.getEnv("JVC_JENNIFER");
+    if (not ($explicit == "")) {
+        return $explicit;
+    }
+    if (fs.exists("/proc/self/exe")) {
+        return fs.realpath("/proc/self/exe");
+    }
+    return "jennifer";
+}
+
 # What jvc prints is filtered at the boundary: a registry's text cannot carry
 # an escape sequence to the terminal (here through `jvc query`, run as the
 # command is).
@@ -5356,7 +5371,7 @@ func testTheCommandPrintsNoEscapeSequences() {
         return escapingRegistry($srv);
     };
     def r as os.Result init os.run([
-        verify.interpreter(),
+        childInterpreter(),
         "run",
         $dir + "/run.j",
         "query",
