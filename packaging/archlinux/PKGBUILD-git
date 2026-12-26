@@ -1,4 +1,4 @@
-# Maintainer: mplx <jennifer@mplx.dev>
+# Maintainer: mplx <mplx@jennifer-lang.dev>
 
 # jvc is architecture-independent Jennifer source, so the package copies the
 # two directories the launcher needs, plus the completions and the docs.

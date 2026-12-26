@@ -1,4 +1,4 @@
-# Maintainer: mplx <jennifer@mplx.dev>
+# Maintainer: mplx <mplx@jennifer-lang.dev>
 #
 # AUR PKGBUILD for `jvc`: installs the release tarball published with each
 # tag. Pair to `PKGBUILD-git`, which builds from the tip of main.

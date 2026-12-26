@@ -1,10 +1,10 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: jvc
-Upstream-Contact: mplx <jennifer@mplx.dev>
+Upstream-Contact: mplx <mplx@jennifer-lang.dev>
 Source: https://github.com/jennifer-language/jvc
 
 Files: *
-Copyright: 2026 mplx <jennifer@mplx.dev>
+Copyright: 2026 mplx <mplx@jennifer-lang.dev>
 License: LGPL-3.0-only
 
 License: LGPL-3.0-only

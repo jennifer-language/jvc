@@ -1,7 +1,7 @@
 Source: jvc
 Section: devel
 Priority: optional
-Maintainer: mplx <jennifer@mplx.dev>
+Maintainer: mplx <mplx@jennifer-lang.dev>
 Homepage: https://github.com/jennifer-language/jvc
 Vcs-Browser: https://github.com/jennifer-language/jvc
 Vcs-Git: https://github.com/jennifer-language/jvc.git

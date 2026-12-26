@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-only
-# SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
+# SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
 #
 # Build the Grimoire book in docs/ and publish it to GitHub Pages, through
 # Grimoire's shared workflow:
@@ -40,9 +40,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    uses: jennifer-language/grimoire/.github/workflows/docs-pages.yml@0.4.0
+    uses: jennifer-language/grimoire/.github/workflows/docs-pages.yml@0.12.0
     with:
-      image: ghcr.io/jennifer-language/grimoire:0.4.0
+      image: ghcr.io/jennifer-language/grimoire:0.12.0
       # A Pages deployment publishes exactly what the artifact holds, so a
       # build that dropped docs/CNAME would quietly unbind jvc.jennifer-lang.dev
       # and leave the site on github.io with no error anywhere.

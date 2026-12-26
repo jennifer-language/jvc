@@ -3,7 +3,7 @@ name = "jvc"
 version = "0.4.0"
 description = "the Jennifer deck manager: dependency resolution, vendoring, and publishing"
 license = "LGPL-3.0-only"
-authors = ["mplx <jennifer@mplx.dev>"]
+authors = ["mplx <mplx@jennifer-lang.dev>"]
 keywords = ["package-manager", "decks", "jvc", "version-control", "jennifer"]
 
 # Host capabilities jvc needs. No file in src/ carries its own
