@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * Checks for paths that come from somewhere jvc does not control: an archive
@@ -67,7 +67,7 @@ def const UNPACK_OPTIONS as archive.UnpackOptions init archive.UnpackOptions{
  * @throws {Error} when the archive is corrupt, over a size cap, or names a member unsafely
  */
 export func unpack(data as bytes, format as string) as list of archive.Entry {
-    return archive.unpackWith($format, $data, UNPACK_OPTIONS);
+    return archive.unpack($format, $data, UNPACK_OPTIONS);
 }
 
 /**

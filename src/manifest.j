@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * The deck manifest: the file that declares a deck's identity and its
@@ -445,7 +445,7 @@ func expectNoTopLevel(keys as list of string) {
 # error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeToml(text as string) {
     try {
-        return toml.decodeWith($text, toml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
+        return toml.decode($text, toml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
         passGeneric($e);
         raise("not valid TOML: " + $e.message);
@@ -545,7 +545,7 @@ func yamlDeps(doc as yaml.Value, table as string) {
 # error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeYaml(text as string) {
     try {
-        return yaml.decodeWith($text, yaml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
+        return yaml.decode($text, yaml.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
         passGeneric($e);
         raise("not valid YAML: " + $e.message);
@@ -645,7 +645,7 @@ func jsonDeps(doc as json.Value, table as string) {
 # error as a manifest error; a generic kind ("limit" for a cap) passes through.
 func decodeJson(text as string) {
     try {
-        return json.decodeWith($text, json.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
+        return json.decode($text, json.DecodeOptions{maxDepth: MAX_DEPTH, maxNodes: MAX_NODES});
     } catch (e) {
         passGeneric($e);
         raise("not valid JSON: " + $e.message);

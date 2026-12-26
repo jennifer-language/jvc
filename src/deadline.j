@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * Wall-clock limits for the two kinds of call that wait on something outside
@@ -67,10 +67,10 @@ export def struct Run {
  * @param argv {list of string} the command and its arguments
  * @param seconds {int} the limit, 0 for none
  * @return {Run} the result, and whether the limit ended the run
- * @throws {Error} as `os.spawnWith` does for a command that cannot be started
+ * @throws {Error} as `os.spawn` does for a command that cannot be started
  */
 export func runBytesWithin(argv as list of string, seconds as int) as Run {
-    def p as os.Process init os.spawnWith($argv, os.SpawnOptions{group: true});
+    def p as os.Process init os.spawn($argv, os.SpawnOptions{group: true});
     if ($seconds <= 0) {
         def whole as os.BytesResult init os.waitBytes($p);
         os.release($p);

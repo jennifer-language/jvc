@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * The publish quality gate: the checks a deck must pass before it may be
@@ -232,7 +232,7 @@ def struct Bounded {
  * @param argv {list of string} the command and its arguments
  * @param seconds {int} the limit, 0 for none
  * @return {Bounded} the result, and whether the limit ended the run
- * @throws {Error} as `os.spawnWith` does for a command that cannot be started
+ * @throws {Error} as `os.spawn` does for a command that cannot be started
  */
 export func runWithin(argv as list of string, seconds as int) as Bounded {
     def run as deadline.Run init deadline.runBytesWithin($argv, $seconds);
@@ -240,7 +240,7 @@ export func runWithin(argv as list of string, seconds as int) as Bounded {
 }
 
 # runBounded runs a command under the gate's time limit (`runWithin`). Throws
-# as `os.spawnWith` does, and for a `$JVC_GATE_TIMEOUT` that is not a number.
+# as `os.spawn` does, and for a `$JVC_GATE_TIMEOUT` that is not a number.
 func runBounded(argv as list of string) {
     return runWithin($argv, timeoutSeconds());
 }

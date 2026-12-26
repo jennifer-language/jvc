@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 #
 # White-box tests for cli.j: the manifest verbs, the lockfile, vendoring,
 # credentials, the argument helpers and dispatch, against temp directories and
@@ -1276,7 +1276,12 @@ func testInstallArchiveChecksum() {
     def dir as string init freshDir("vendorsum");
     def data as bytes init deckArchive();
     def sum as string init encoding.toText("hex", hash.compute("sha256", $data));
-    testing.assertTrue(installArchive($dir, "@jennifer/routeros", $data, "sha256:" + $sum, "tar.gz").ok); # lint-disable: L203
+    testing.assertTrue(installArchive(
+        $dir,
+        "@jennifer/routeros",
+        $data,
+        "sha256:" + $sum,
+        "tar.gz").ok); # lint-disable: L203
     def bad as VendorResult init installArchive(
         $dir,
         "@jennifer/routeros",
@@ -1697,7 +1702,10 @@ func testAGitSourcedLockEntryIsNotCheckedAgainstTheMapping() {
     def c as catalog.Candidate init lockedAt("@acme/tool", "1.0.0", "");
     $c.kind = "git";
     testing.assertEqual(
-        len(lockRegistryConflicts([$c], mapped({"@acme/*": "http://internal.example"}), "http://x")), # lint-disable: L203
+        len(lockRegistryConflicts(
+            [$c],
+            mapped({"@acme/*": "http://internal.example"}),
+            "http://x")), # lint-disable: L203
         0);
 }
 
@@ -3260,7 +3268,7 @@ func gitDaemon(root as string) {
     def address as string init net.address($probe);
     net.close($probe);
     def port as string init $address[strings.lastIndexOf($address, ":") + 1..len($address)];
-    def p as os.Process init os.spawnWith(
+    def p as os.Process init os.spawn(
         [
             "git",
             "daemon",
@@ -3978,7 +3986,13 @@ func testAFrameNameIsAPlainSegment() {
     testing.assertFalse(isFrameName('a"b'));
     testing.assertFalse(isFrameName('{x}'));
     testing.assertContains(
-        runNew(freshDir("newname") + "/x", 'a{b}', "@acme/engine", "", "", "http://127.0.0.1:1").message, # lint-disable: L203
+        runNew(
+            freshDir("newname") + "/x",
+            'a{b}',
+            "@acme/engine",
+            "",
+            "",
+            "http://127.0.0.1:1").message, # lint-disable: L203
         "not a usable frame name");
 }
 

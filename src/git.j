@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * A thin wrapper over the `git` binary: the few plumbing calls jvc needs to
@@ -82,7 +82,7 @@ def const BATCH_SSH as string init "ssh -o BatchMode=yes -o ConnectTimeout=30 " 
     "-o ServerAliveInterval=15 -o ServerAliveCountMax=2";
 
 # What `sh` runs to give a command a file as its standard input: `$0` is the
-# file, the rest the command. `os.spawnWith` has no stdin of its own.
+# file, the rest the command. `os.spawn` has no stdin of its own.
 def const STDIN_SCRIPT as string init 'exec "$@" < "$0"';
 
 # The environment variables that relocate a repository or its object store,
