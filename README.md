@@ -35,7 +35,7 @@ tar xzf jvc-0.4.1.tar.gz                      # anywhere else
 ```
 
 Each artifact has a sidecar `.sha256`. All need `jennifer` 0.31.1 or later.
-See [Installing jvc](https://jvc.jennifer-lang.dev/install.html).
+See [Installing jvc](https://jvc.jennifer-lang.dev/docs/install.html).
 
 ## Quick start
 
@@ -47,25 +47,25 @@ jvc publish                               # gate, then publish a tag
 ```
 
 `jvc help` lists every verb. See the
-[quick start](https://jvc.jennifer-lang.dev/quickstart.html).
+[quick start](https://jvc.jennifer-lang.dev/docs/quickstart.html).
 
 ## Documentation
 
 Published at **<https://jvc.jennifer-lang.dev/>**. The pages in `docs/` are a
 [Grimoire](https://grimoire.jennifer-lang.dev/) book, built by
-`grimoire build --config grimoire.toml`. The site shows main until the first
-release; from then on it shows the latest release.
+`grimoire build --config grimoire.toml`; the site shows the latest release's.
+The page at the root is `landing/`.
 
 | | |
 | --- | --- |
-| [Introduction](https://jvc.jennifer-lang.dev/) | the vocabulary, the three shapes, the layout |
-| [Installing jvc](https://jvc.jennifer-lang.dev/install.html) | from a clone, packages, completions, building the artifacts |
-| [Quick start](https://jvc.jennifer-lang.dev/quickstart.html) | the path through the verbs |
-| [The jvc CLI](https://jvc.jennifer-lang.dev/cli.html) | every verb and flag, in full |
-| [The deck manifest](https://jvc.jennifer-lang.dev/manifest.html) | the format, as a guide |
-| [Deck manifest specification](https://jvc.jennifer-lang.dev/deck-spec.html) | the normative reference |
-| [Working on jvc](https://jvc.jennifer-lang.dev/development.html) | tests, conventions, CI |
-| [Status](https://jvc.jennifer-lang.dev/status.html) | what is implemented, and what is not |
+| [Introduction](https://jvc.jennifer-lang.dev/docs/) | the vocabulary, the three shapes, the layout |
+| [Installing jvc](https://jvc.jennifer-lang.dev/docs/install.html) | from a clone, packages, completions, building the artifacts |
+| [Quick start](https://jvc.jennifer-lang.dev/docs/quickstart.html) | the path through the verbs |
+| [The jvc CLI](https://jvc.jennifer-lang.dev/docs/cli.html) | every verb and flag, in full |
+| [The deck manifest](https://jvc.jennifer-lang.dev/docs/manifest.html) | the format, as a guide |
+| [Deck manifest specification](https://jvc.jennifer-lang.dev/docs/deck-spec.html) | the normative reference |
+| [Working on jvc](https://jvc.jennifer-lang.dev/docs/development.html) | tests, conventions, CI |
+| [Status](https://jvc.jennifer-lang.dev/docs/status.html) | what is implemented, and what is not |
 
 ## Tests
 

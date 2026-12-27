@@ -12,7 +12,7 @@ src = "docs"
 out = "public"
 
 [html]
-theme = "carbon"
+theme = "meridian"
 mode = "auto"
 tocDepth = 3
 sectionNumbers = false

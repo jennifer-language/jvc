@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jvc - the package manager for Jennifer</title>
+<meta name="description" content="jvc is the package manager for the Jennifer programming language: it resolves decks from a registry or a git repository, vendors them, pins them in a lock file, publishes your own and installs apps.">
+<link rel="canonical" href="https://jvc.jennifer-lang.dev/">
+<link rel="icon" href="favicon.ico">
+<style>
+/* The meridian theme of @jennifer/themes, as the manual. */
+:root {
+  --bg: #ffffff;
+  --surface: #eef3fa;
+  --text: #1e3050;
+  --heading: #0a1e3d;
+  --muted: #5a6d8c;
+  --line: #c8d7ea;
+  --accent: #175c96;
+  --accent-ink: #ffffff;
+  --glow: #114a7c;
+  --code-bg: #eff4fb;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1b30;
+    --surface: #132540;
+    --text: #c4d5ea;
+    --heading: #e9f2ff;
+    --muted: #7d95b5;
+    --line: #264066;
+    --accent: #6fb2e8;
+    --accent-ink: #04203a;
+    --glow: #96caf3;
+    --code-bg: #101f36;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+a { color: var(--accent); }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+header.top { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; gap: 16px; flex-wrap: wrap; }
+.mark { font-weight: 700; letter-spacing: .02em; text-decoration: none; color: var(--heading); font-size: 1.05rem; }
+.mark span { color: var(--accent); }
+nav.top a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: .95rem; }
+nav.top a:hover { color: var(--text); }
+.hero { padding: 56px 0 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
+.eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .78rem; color: var(--glow); font-weight: 600; margin: 0 0 12px; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.1; margin: 0 0 18px; letter-spacing: -.01em; }
+h1, h2, h3 { color: var(--heading); }
+h1 em { font-style: normal; color: var(--accent); }
+.lede { font-size: 1.15rem; color: var(--muted); margin: 0 0 28px; max-width: 34em; }
+.cta { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: .94rem; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn:hover { filter: brightness(1.06); }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; overflow-x: auto; font: 14.5px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre .c { color: var(--muted); }
+pre .p { color: var(--glow); user-select: none; }
+code { font: .92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+h2 { font-size: 1.6rem; margin: 0 0 22px; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 64px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px 22px; }
+.card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.card p { margin: 0; color: var(--muted); font-size: .97rem; }
+.word { border-left: 3px solid var(--glow); padding: 4px 0 4px 20px; margin: 0 0 64px; color: var(--muted); font-style: italic; max-width: 46em; }
+.siblings { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 64px; }
+.sibling { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 24px 26px; }
+.sibling h3 { margin: 0 0 6px; }
+.sibling p { margin: 0 0 14px; color: var(--muted); }
+footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: .9rem; }
+footer a { color: var(--muted); }
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; padding-top: 28px; }
+  .features { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  nav.top a { margin-left: 12px; }
+  .features, .siblings { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="./">jvc</a>
+    <nav class="top">
+      <a href="docs/">Docs</a>
+      <a href="https://registry.jennifer-lang.dev/">Registry</a>
+      <a href="https://github.com/jennifer-language/jvc">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="eyebrow">jennifer vendor console</p>
+      <h1>The same decks,<br><em>every</em> checkout.</h1>
+      <p class="lede">jvc is the package manager for the Jennifer language, written in Jennifer. Packages are called decks. jvc resolves the ones your project asks for, copies them into the project and pins each version, so a fresh clone builds the same tree.</p>
+      <div class="cta">
+        <a class="btn primary" href="docs/quickstart.html">Quick start</a>
+        <a class="btn" href="docs/install.html">Install</a>
+        <a class="btn" href="docs/cli.html">Commands</a>
+        <a class="btn" href="https://registry.jennifer-lang.dev/">Find a deck</a>
+      </div>
+    </div>
+    <pre><span class="c"># install jvc: it installs itself from a clone</span>
+<span class="p">$</span> cd /tmp
+<span class="p">$</span> git clone \
+    https://github.com/jennifer-language/jvc
+<span class="p">$</span> jvc/bin/jvc app install \
+    https://github.com/jennifer-language/jvc
+
+<span class="c"># in your project</span>
+<span class="p">$</span> jvc add "@deckyard/routeros" "^0.9.0"
+<span class="p">$</span> jvc install
+
+<span class="c"># in your code</span>
+import "@deckyard/routeros/";</pre>
+  </section>
+
+  <h2>What it does</h2>
+  <section class="features">
+    <div class="card"><h3>Builds you can repeat</h3><p><code>jvc install</code> installs exactly what <code>camcorder.lock</code> pins, whatever has been published since. Only <code>jvc update</code> moves a version.</p></div>
+    <div class="card"><h3>One registry per scope</h3><p>Each scope belongs to exactly one registry, with no fallback search, so a deck of the same name elsewhere cannot slip in.</p></div>
+    <div class="card"><h3>Straight from git</h3><p>A deck need not be published: name its repository, and jvc picks from the version tags and pins the commit.</p></div>
+    <div class="card"><h3>Checked before publishing</h3><p><code>jvc publish</code> runs the linter, every module's tests and the documentation check, then registers a repository and a tag. Nothing is uploaded.</p></div>
+    <div class="card"><h3>Publishing from CI</h3><p>With trusted publishing the CI job proves who it is with a short-lived token, and the pipeline holds no password.</p></div>
+    <div class="card"><h3>Apps on your PATH</h3><p><code>jvc app install</code> installs programs written in Jennifer for your user, each with its own decks, and <code>jvc app update</code> keeps them current.</p></div>
+  </section>
+
+  <h2>What goes with it</h2>
+  <section class="siblings">
+    <div class="sibling">
+      <h3>The Jennifer registry</h3>
+      <p>Where jvc finds decks: search and browse them, read their documentation and see every published version.</p>
+      <a class="btn" href="https://registry.jennifer-lang.dev/">Browse the registry</a>
+    </div>
+    <div class="sibling">
+      <h3>Grimoire and Cantrip</h3>
+      <p>Two apps to install with jvc: Markdown made into a documentation site and a PDF, or into a slideshow.</p>
+      <div class="cta">
+        <a class="btn" href="https://grimoire.jennifer-lang.dev/">Grimoire</a>
+        <a class="btn" href="https://cantrip.jennifer-lang.dev/">Cantrip</a>
+      </div>
+    </div>
+  </section>
+
+  <p class="word">A deck used to be the machine the tape went into, and a camcorder kept what you had seen. Here a deck is a package, and <code>camcorder.lock</code> is the recording: which version was installed, and where it came from. Play it back on another machine and you get the same picture.</p>
+
+  <footer>
+    jvc is written in <a href="https://jennifer-lang.dev/">Jennifer</a> and released under the LGPL-3.0.
+    - <a href="docs/">Manual</a>
+    - <a href="https://github.com/jennifer-language/jvc">Source</a>
+  </footer>
+</div>
+</body>
+</html>
