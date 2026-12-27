@@ -40,9 +40,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    uses: jennifer-language/grimoire/.github/workflows/docs-pages.yml@0.12.0
+    uses: jennifer-language/grimoire/.github/workflows/docs-pages.yml@0.12.1
     with:
-      image: ghcr.io/jennifer-language/grimoire:0.12.0
+      image: ghcr.io/jennifer-language/grimoire:0.12.1
       # A Pages deployment publishes exactly what the artifact holds, so a
       # build that dropped docs/CNAME would quietly unbind jvc.jennifer-lang.dev
       # and leave the site on github.io with no error anywhere.
