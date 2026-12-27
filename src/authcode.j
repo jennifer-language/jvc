@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.31.0
+# pragma-jennifer-version: >=0.31.1
 
 /**
  * The client half of the `authcode` login flow (client specification 5.1,

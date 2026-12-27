@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.31.0
+# pragma-jennifer-version: >=0.31.1
 #
 # White-box tests for publish.j: packaging (what goes into the tarball),
 # manifest validation, capability and jennifer-tiny checks, the operator
@@ -605,6 +605,99 @@ func testPublishRefusesAnInvalidOrUnsatisfiableEngineRange() {
     $m = manifest.addEngine($m, "jennifer", ">=0.25.0 <0.26.0");
     manifest.save($m, $dir + "/deck.toml");
     testing.assertTrue(check($dir, false).ok);
+    fs.removeAll($dir);
+}
+
+# --- a deck in the current directory ------------------------------------------
+
+# lines joins source lines into a file's text. The lines are single-quoted: a
+# double-quoted string would interpolate their braces.
+func lines(all as list of string) {
+    return strings.join($all, "\n") + "\n";
+}
+
+# publishModule is this module's absolute path; the gate starts an overlay in
+# its copy of `src/`, every other run in the repository.
+func publishModule() {
+    for (def p in ["src/publish.j", "publish.j"]) {
+        if (fs.exists($p)) {
+            return path.join(os.cwd(), $p);
+        }
+    }
+    throw Error{
+        kind: "test",
+        message: "publish.j not found from " + os.cwd(),
+        file: "",
+        line: 0,
+        col: 0
+    };
+}
+
+# `jvc publish` runs in the deck and passes ".", not the absolute path the other
+# tests use. A program cannot change its own directory, so a child does the work.
+func testPublishChecksTheCurrentDirectory() {
+    def dir as string init capDeck("here", "capabilities = [\"net\"]\n", "");
+    fs.mkdirAll($dir + "/src/topics");
+    fs.writeString(
+        $dir + "/src/tool.j",
+        lines([
+            'import "./topics/core.j" as core;',
+            '',
+            '/**',
+            ' * Return one.',
+            ' * @return {int} one',
+            ' */',
+            'export func f() as int {',
+            '    return core.one();',
+            '}'
+        ]));
+    fs.writeString(
+        $dir + "/src/tool_test.j",
+        lines(['use testing;', '', 'func testF() {', '    testing.assertEqual(f(), 1);', '}']));
+    fs.writeString(
+        $dir + "/src/topics/core.j",
+        lines([
+            '# pragma-jennifer-capability: net',
+            '',
+            '/**',
+            ' * Return one.',
+            ' * @return {int} one',
+            ' */',
+            'export func one() as int {',
+            '    return 1;',
+            '}'
+        ]));
+    fs.writeString(
+        $dir + "/src/topics/core_test.j",
+        lines(['use testing;', '', 'func testOne() {', '    testing.assertEqual(one(), 1);', '}']));
+    fs.writeString(
+        $dir + "/probe.j",
+        lines([
+            'use io;',
+            'use archive;',
+            'use strings;',
+            'import "' + publishModule() + '" as publish;',
+            'def r as publish.Result init publish.check(".", true);',
+            'io.printf("ok=%t %s\n", $r.ok, $r.message);',
+            'io.printf("caps=%s\n", strings.join(publish.capabilitiesOf("."), ","));',
+            'for (def e in archive.unpack("tar.gz", publish.packDeck("."))) {',
+            '    io.printf("packed=%s\n", $e.name);',
+            '}'
+        ]));
+    def r as os.Result init os.run([
+        "sh",
+        "-c",
+        'cd -- "$1" && exec "$2" run probe.j',
+        "sh",
+        $dir,
+        verify.interpreter()
+    ]);
+    # With stderr, so a probe that failed says why.
+    testing.assertContains($r.stdout + $r.stderr, "ok=true");
+    testing.assertEqual($r.exitCode, 0);
+    testing.assertContains($r.stdout, "caps=net\n");
+    testing.assertContains($r.stdout, "packed=src/tool.j\n");
+    testing.assertContains($r.stdout, "packed=src/topics/core.j\n");
     fs.removeAll($dir);
 }
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.31.0
+# pragma-jennifer-version: >=0.31.1
 #
 # White-box tests for gitsource.j. These build a throwaway git repository in a
 # temp directory and read it back as deck candidates, so they exercise the real

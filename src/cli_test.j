@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.31.0
+# pragma-jennifer-version: >=0.31.1
 #
 # White-box tests for cli.j: the manifest verbs, the lockfile, vendoring,
 # credentials, the argument helpers and dispatch, against temp directories and

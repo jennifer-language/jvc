@@ -36,11 +36,12 @@ manual = "https://jvc.jennifer-lang.dev/"
 #
 # A floor, not a caret: 0.31.0 is the first release whose `os.spawn` and
 # `decode` calls take their options as an optional last argument (0.32.0
-# removed the `xWith` names), and a caret on a pre-1.0 language would need a
-# jvc release per interpreter minor.
+# removed the `xWith` names), 0.31.1 the first whose `fs.walk` reads a deck
+# given as `.`, and a caret on a pre-1.0 language would need a jvc release per
+# interpreter minor.
 # jennifer-tiny is absent: jvc needs `net` and `exec`.
 [engines]
-jennifer = ">=0.31.0"
+jennifer = ">=0.31.1"
 
 # Runtime requirements: deck = version constraint. Registry decks only, and they
 # MUST be scoped (@scope/deck); bundled modules go in [engines] above and local
