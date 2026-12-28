@@ -12,7 +12,7 @@ src = "docs"
 out = "public"
 
 [html]
-theme = "meridian"
+theme = "ember"
 mode = "auto"
 tocDepth = 3
 sectionNumbers = false

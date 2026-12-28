@@ -10,32 +10,32 @@
 <link rel="canonical" href="https://jvc.jennifer-lang.dev/">
 <link rel="icon" href="favicon.ico">
 <style>
-/* The meridian theme of @jennifer/themes, as the manual. */
+/* The ember theme of @jennifer/themes, as the manual. */
 :root {
   --bg: #ffffff;
-  --surface: #eef3fa;
-  --text: #1e3050;
-  --heading: #0a1e3d;
-  --muted: #5a6d8c;
-  --line: #c8d7ea;
-  --accent: #175c96;
+  --surface: #fafafa;
+  --text: #2b2b2b;
+  --heading: #111111;
+  --muted: #6b6b6b;
+  --line: #e2e2e2;
+  --accent: #d2451e;
   --accent-ink: #ffffff;
-  --glow: #114a7c;
-  --code-bg: #eff4fb;
+  --glow: #b03718;
+  --code-bg: #f6f6f6;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1b30;
-    --surface: #132540;
-    --text: #c4d5ea;
-    --heading: #e9f2ff;
-    --muted: #7d95b5;
-    --line: #264066;
-    --accent: #6fb2e8;
-    --accent-ink: #04203a;
-    --glow: #96caf3;
-    --code-bg: #101f36;
+    --bg: #0a0a0a;
+    --surface: #131313;
+    --text: #d4d4d4;
+    --heading: #fafafa;
+    --muted: #8a8a8a;
+    --line: #2a2a2a;
+    --accent: #ff7a45;
+    --accent-ink: #1a0d05;
+    --glow: #ff9668;
+    --code-bg: #101010;
   }
 }
 * { box-sizing: border-box; }
@@ -60,21 +60,21 @@ h1, h2, h3 { color: var(--heading); }
 h1 em { font-style: normal; color: var(--accent); }
 .lede { font-size: 1.15rem; color: var(--muted); margin: 0 0 28px; max-width: 34em; }
 .cta { display: flex; gap: 10px; flex-wrap: wrap; }
-.btn { display: inline-block; padding: 10px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: .94rem; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 3px; text-decoration: none; font-weight: 600; font-size: .94rem; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn:hover { filter: brightness(1.06); }
-pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; overflow-x: auto; font: 14.5px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 3px; padding: 18px 20px; overflow-x: auto; font: 14.5px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 pre .c { color: var(--muted); }
 pre .p { color: var(--glow); user-select: none; }
 code { font: .92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 h2 { font-size: 1.6rem; margin: 0 0 22px; }
 .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 64px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px 22px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 20px 22px; }
 .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
 .card p { margin: 0; color: var(--muted); font-size: .97rem; }
 .word { border-left: 3px solid var(--glow); padding: 4px 0 4px 20px; margin: 0 0 64px; color: var(--muted); font-style: italic; max-width: 46em; }
 .siblings { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 64px; }
-.sibling { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 24px 26px; }
+.sibling { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 24px 26px; }
 .sibling h3 { margin: 0 0 6px; }
 .sibling p { margin: 0 0 14px; color: var(--muted); }
 footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: .9rem; }
