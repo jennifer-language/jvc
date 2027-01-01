@@ -29,9 +29,9 @@ rm -rf /tmp/jvc
 Or from a release:
 
 ```sh
-sudo apt install ./jvc_0.4.1_all.deb          # Debian / Ubuntu
-sudo pacman -U jvc-0.4.1-1-any.pkg.tar.zst    # Arch
-tar xzf jvc-0.4.1.tar.gz                      # anywhere else
+sudo apt install ./jvc_0.5.0_all.deb          # Debian / Ubuntu
+sudo pacman -U jvc-0.5.0-1-any.pkg.tar.zst    # Arch
+tar xzf jvc-0.5.0.tar.gz                      # anywhere else
 ```
 
 Each artifact has a sidecar `.sha256`. All need `jennifer` 0.31.1 or later.
