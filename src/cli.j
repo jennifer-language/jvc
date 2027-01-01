@@ -62,6 +62,7 @@ import "./authcode.j" as authcode;
 import "./about.j" as about;
 import "http.j" as http;
 import "./deadline.j" as deadline;
+import "./spinner.j" as spinner;
 
 # jvc's own version, reported by `jvc version`; set in about.j.
 def const VERSION as string init about.VERSION;
@@ -6902,12 +6903,24 @@ export func runAppUpdate(names as list of string, scope as string, baseUrl as st
             return fail($name + " is not installed");
         }
     }
+    def chosen as list of app.Record init [];
+    for (def was in $known) {
+        if (len($names) == 0 or listHas($names, $was.name)) {
+            $chosen[] = $was;
+        }
+    }
     def report as string init "";
     def failedAny as bool init false;
-    for (def was in $known) {
-        if (len($names) > 0 and not listHas($names, $was.name)) {
-            continue;
-        }
+    def done as int init 0;
+    # Stopped before the report is printed, and when an update throws.
+    def busy as spinner.Spinner init spinner.start("updating apps");
+    defer spinner.stop($busy);
+    for (def was in $chosen) {
+        $done = $done + 1;
+        spinner.status(
+            $busy,
+            terminalSafe("updating " + $was.name + " (" + convert.toString($done) + "/" +
+                convert.toString(len($chosen)) + ")"));
         # The same request as the install: a published app goes back through
         # its registry (which skips yanked versions), and the constraint is the
         # one the user gave, not a widened `*`.

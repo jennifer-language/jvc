@@ -158,7 +158,7 @@ means an old repository, read as API v1 at `/`. So:
   which resolves locally.
 
 **Every request names jvc.** jvc sends
-`User-Agent: jvc/0.5.0 (Jennifer Vendor Console; +https://jvc.jennifer-lang.dev)`
+`User-Agent: jvc/0.5.1 (Jennifer Vendor Console; +https://jvc.jennifer-lang.dev)`
 (with its own version) to repositories, to GitHub's API and to download hosts,
 so an operator, a CDN or firewall rule, or a log can tell jvc
 from other HTTP traffic, and one release from another. Match on the `jvc/`
@@ -1397,6 +1397,8 @@ same constraint you installed with (not a widened `*`), and for an app
 installed as `@scope/deck`, the same registry lookup, so a yanked version is
 still skipped. A reinstall is unpacked and checked beside the working one and
 only then swapped in, so a broken new version leaves the old one running.
+While it works, a terminal shows a spinner with the app's name on stderr; it is
+gone before the report, and a pipe or a log never gets it.
 `jvc app uninstall` removes the command, the directory and the record.
 
 ### Installing a published deck as an app
