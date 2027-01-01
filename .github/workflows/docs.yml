@@ -6,12 +6,12 @@
 # through Grimoire's shared workflow:
 # https://grimoire.jennifer-lang.dev/docs/github-pages.html
 #
-# The manual's text is the one of the highest release tag (plain
-# MAJOR.MINOR.PATCH, the same tags release.yml builds), so a reader of the
-# latest release reads that release's documentation. The landing page and the
-# manual's look (grimoire.toml) are main's: see `prepare`. Unreleased
-# documentation is not published (`dev` defaults to false), so there is no
-# /docs/dev/. Every address the manual had at the root redirects to its new one.
+# Published on a release tag (plain MAJOR.MINOR.PATCH, the same tags release.yml
+# builds), not on a push to main: the manual, its look (grimoire.toml) and the
+# landing page are those of the highest release, so a change on main reaches the
+# site with the next one. Unreleased documentation is not published (`dev`
+# defaults to false), so there is no /docs/dev/. Every address the manual had at
+# the root redirects to its new one.
 #
 # `uses` and `image` are pinned to the same Grimoire release; move both
 # together.
@@ -21,11 +21,10 @@ name: docs
 on:
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+"]
-    # Publishes a change of the landing page or the look.
-    branches: [main]
   # A pull request builds and checks the book but never publishes.
   pull_request:
-  # Publishing by hand is useful when only the theme or the config moved.
+  # Republishes the latest release: after a Pages outage, or a change to the
+  # custom domain.
   workflow_dispatch:
 
 permissions:
@@ -46,12 +45,6 @@ jobs:
       image: ghcr.io/jennifer-language/grimoire:0.12.1
       path: docs
       landing: landing
-      # A release build reads the release's checkout; the landing page and the
-      # look come from main all the same, so neither waits for a jvc release.
-      prepare: |
-        if [ -n "$RELEASE" ]; then
-          git checkout --quiet refs/remotes/origin/main -- landing grimoire.toml
-        fi
       # A Pages deployment publishes exactly what the artifact holds, so a
       # build that dropped docs/CNAME would quietly unbind jvc.jennifer-lang.dev
       # and leave the site on github.io with no error anywhere.

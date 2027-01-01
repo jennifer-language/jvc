@@ -83,10 +83,10 @@ the floor means bumping `JENNIFER_RELEASE` there too.
 `.github/workflows/docs.yml` builds this book with Grimoire's shared [GitHub
 Pages workflow](https://grimoire.jennifer-lang.dev/docs/github-pages.html) and
 deploys it to <https://jvc.jennifer-lang.dev/docs/>, below the landing page in
-`landing/`. The book is the one of the highest release tag, so it describes the
-release a reader installs; the landing page and `grimoire.toml` are main's.
-Unreleased documentation is not published (no `/docs/dev/`). A pull request builds
-the book without publishing it. The workflow and the Grimoire image are pinned
+`landing/`. It runs on a release tag: the book, `grimoire.toml` and the landing
+page are those of the highest release, and a change on `main` reaches the site
+with the next one. Unreleased documentation is not published (no `/docs/dev/`).
+A pull request builds the book without publishing it. The workflow and the Grimoire image are pinned
 to the same Grimoire release; move both together. The custom domain is bound by
 `docs/CNAME`, which Grimoire copies through as an asset. Pages publishes
 exactly what the artifact holds, so losing that file unbinds the domain
