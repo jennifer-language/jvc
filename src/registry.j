@@ -29,6 +29,7 @@ use lists;
 use maps;
 import "./deckname.j" as deckname;
 import "./catalog.j" as catalog;
+import "./advisory.j" as advisory;
 import "http.j" as http;
 import "./deadline.j" as deadline;
 import "./about.j" as about;
@@ -598,6 +599,39 @@ export func fetchDeck(
     name as string,
     basePath as string) as list of catalog.Candidate {
     return fetchDeckRecord($client, $name, $basePath).candidates;
+}
+
+/**
+ * The URL of a deck's security advisories (server specification 5.8).
+ * @param baseUrl {string} the API root (`apiRoot`)
+ * @param name {string} the deck name
+ * @return {string} the URL
+ */
+export func advisoriesUrl(baseUrl as string, name as string) as string {
+    return trimTrailingSlash($baseUrl) + "/advisories?name=" + percentEncode($name);
+}
+
+/**
+ * Fetch one deck's security advisories (a network call). Only for a registry
+ * that offers the `advisories` feature.
+ * @param client {Client} the repository client
+ * @param name {string} the deck name
+ * @param basePath {string} the negotiated API base path
+ * @return {list of advisory.Advisory} the advisories, empty when there are none
+ * @throws {Error} kind `registry` on a status other than a 2xx, an unknown deck
+ *     included, or an unreadable reply; otherwise on a transport failure
+ */
+export func fetchAdvisories(
+    client as Client,
+    name as string,
+    basePath as string) as list of advisory.Advisory {
+    def headers as map of string to string init about.headers();
+    def resp as http.Response init deadline.get(
+        advisoriesUrl(apiRoot($client, $basePath), $name),
+        $headers,
+        deadline.METADATA_SECONDS);
+    requireSuccess($resp, "advisory lookup for " + $name);
+    return advisory.parse($resp.body, $name);
 }
 
 # requireSuccess throws a `registry` error naming the status and the server's

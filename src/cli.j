@@ -53,6 +53,7 @@ import "./gitsource.j" as gitsource;
 import "./scaffold.j" as scaffold;
 import "./app.j" as app;
 import "./constraint.j" as constraint;
+import "./advisory.j" as advisory;
 import "./verify.j" as verify;
 import "./pragma.j" as pragma;
 import "./safepath.j" as safepath;
@@ -219,7 +220,7 @@ export func argSpecOf(command as string, sub as string) as ArgSpec {
     if ($command == "remove" or $command == "rm") {
         return argSpec("remove <deck> [--dev]", $none, ["--dev"], 1, 1);
     }
-    if ($command == "list" or $command == "ls" or $command == "check" or
+    if ($command == "list" or $command == "ls" or $command == "check" or $command == "audit" or
         $command == "whoami" or $command == "scopes" or $command == "logout") {
         return argSpec($command, $none, $none, 0, 0);
     }
@@ -1996,12 +1997,15 @@ export def struct Mapped {
  * @field fallback {string} the registry for anything the table does not map
  * @field agreed {map of string to string} registry URL -> negotiated base path
  * @field failed {map of string to string} registry URL -> why negotiation failed
+ * @field advises {map of string to bool} registry URL -> whether it serves
+ *     security advisories
  */
 export def struct Mapper {
     registries as list of manifest.Dependency,
     fallback as string,
     agreed as map of string to string,
-    failed as map of string to string
+    failed as map of string to string,
+    advises as map of string to bool
 };
 
 /**
@@ -2014,7 +2018,14 @@ export def struct Mapper {
 export func newMapper(registries as list of manifest.Dependency, fallback as string) as Mapper {
     def agreed as map of string to string init {};
     def failed as map of string to string init {};
-    return Mapper{registries: $registries, fallback: $fallback, agreed: $agreed, failed: $failed};
+    def advises as map of string to bool init {};
+    return Mapper{
+        registries: $registries,
+        fallback: $fallback,
+        agreed: $agreed,
+        failed: $failed,
+        advises: $advises
+    };
 }
 
 /**
@@ -2042,6 +2053,7 @@ export func learn(mapper as Mapper, name as string) as Mapper {
             "(no `deck` feature), so nothing can be resolved from it";
     } else {
         $out.agreed[$url] = $api.basePath;
+        $out.advises[$url] = registry.offers($api, "advisories");
     }
     return $out;
 }
@@ -3460,34 +3472,61 @@ export func runAddFrom(
     name as string,
     constraint as string,
     dev as bool) as Outcome {
-    if (deckname.isScoped($name) and isDeckName($name) and not (locate($dir).path == "")) {
-        def deck as string init deckname.fold($name);
-        def m as manifest.Manifest init manifestOrEmpty($dir);
-        if (manifest.depListGet($m.sources, $deck) == "") {
-            def moved as string init movedRecordOf(newMapper($m.registries, $baseUrl), $deck);
-            if (not ($moved == "")) {
-                return fail(movedMessage($deck, $moved));
-            }
-        }
+    if (not deckname.isScoped($name) or not isDeckName($name) or locate($dir).path == "") {
+        return runAdd($dir, $name, $constraint, $dev);
     }
-    return runAdd($dir, $name, $constraint, $dev);
+    def deck as string init deckname.fold($name);
+    def m as manifest.Manifest init manifestOrEmpty($dir);
+    if (not (manifest.depListGet($m.sources, $deck) == "")) {
+        return runAdd($dir, $name, $constraint, $dev);
+    }
+    def mapper as Mapper init learn(newMapper($m.registries, $baseUrl), $deck);
+    def rec as registry.DeckRecord init recordOr($mapper, $deck);
+    if (not ($rec.movedTo == "")) {
+        return fail(movedMessage($deck, $rec.movedTo));
+    }
+    def out as Outcome init runAdd($dir, $name, $constraint, $dev);
+    if ($out.ok) {
+        $out.message = $out.message + addAdvisoryNote($mapper, $deck, $constraint, $rec.candidates);
+    }
+    return $out;
 }
 
-# movedRecordOf asks the registry a deck maps to for its move record: the deck
-# it moved to, or "" when it has not moved, is unknown, or nobody answered.
-func movedRecordOf(mapper as Mapper, name as string) {
+# recordOr asks the registry a deck maps to for its record: an empty one when
+# the deck is unknown or nobody answered.
+func recordOr(mapper as Mapper, name as string) {
+    def none as registry.DeckRecord init registry.DeckRecord{candidates: [], movedTo: ""};
     def where as Mapped init mapFor($mapper, $name);
     if (not ($where.error == "")) {
-        return "";
+        return $none;
     }
-    def moved as string init "";
     try {
         def client as registry.Client init registry.newClient($where.url);
-        $moved = registry.fetchDeckRecord($client, $name, $where.basePath).movedTo;
+        return registry.fetchDeckRecord($client, $name, $where.basePath);
     } catch (err) {
-        $moved = "";
+        return $none;
     }
-    return $moved;
+}
+
+# addAdvisoryNote warns when the version an install would pick for a new
+# requirement is affected by a security advisory, "" otherwise.
+func addAdvisoryNote(
+    mapper as Mapper,
+    name as string,
+    spec as string,
+    published as list of catalog.Candidate) {
+    def live as list of string init [];
+    for (def c in $published) {
+        if (not $c.yanked) {
+            $live[] = $c.version;
+        }
+    }
+    def version as string init constraint.best($live, $spec);
+    if ($version == "") {
+        return "";
+    }
+    def picked as catalog.Candidate init catalog.candidate($name, $version);
+    return advisoryNotes(auditSet($mapper, [$picked]));
 }
 
 /**
@@ -3625,6 +3664,167 @@ func lockMovedNotes(locked as list of catalog.Candidate, moved as map of string 
         $out = $out + "\n" + $line;
     }
     return $out;
+}
+
+# --- security advisories -----------------------------------------------------
+
+/**
+ * One deck of a checked set and the advisories affecting its version.
+ * @field name {string} the deck name
+ * @field version {string} the version
+ * @field advisories {list of advisory.Advisory} the advisories affecting it
+ */
+export def struct Affected {
+    name as string,
+    version as string,
+    advisories as list of advisory.Advisory
+};
+
+/**
+ * What the registries said about the advisories of a set of decks (`auditSet`).
+ * @field checked {int} how many decks a registry answered for
+ * @field affected {list of Affected} the affected ones
+ * @field skipped {list of string} the decks nobody keeps advisories for, each with why
+ * @field failed {list of string} the decks whose registry did not answer, each with why
+ */
+export def struct Audited {
+    checked as int,
+    affected as list of Affected,
+    skipped as list of string,
+    failed as list of string
+};
+
+# auditSet asks each deck's registry for its security advisories and keeps those
+# affecting the version in the set.
+func auditSet(mapper as Mapper, decks as list of catalog.Candidate) {
+    def affected as list of Affected init [];
+    def none as list of string init [];
+    def out as Audited init Audited{checked: 0, affected: $affected, skipped: $none, failed: $none};
+    for (def c in $decks) {
+        def label as string init $c.name + " " + $c.version;
+        # A `[sources]` deck, as in `lockRecordsOf`.
+        if ($c.registry == "" and $c.kind == "git") {
+            $out.skipped[] = $label + ": from git, not from a registry";
+            continue;
+        }
+        def name as string init deckname.fold($c.name);
+        $mapper = learn($mapper, $name);
+        def where as Mapped init mapFor($mapper, $name);
+        if (not ($where.error == "")) {
+            $out.failed[] = $label + ": " + $where.error;
+            continue;
+        }
+        if (not $mapper.advises[$where.url]) {
+            $out.skipped[] = $label + ": " + $where.url + " keeps no advisories";
+            continue;
+        }
+        try {
+            def hits as list of advisory.Advisory init advisory.affecting(
+                registry.fetchAdvisories(registry.newClient($where.url), $name, $where.basePath),
+                $c.version);
+            $out.checked = $out.checked + 1;
+            if (len($hits) > 0) {
+                $out.affected[] = Affected{name: $name, version: $c.version, advisories: $hits};
+            }
+        } catch (err) {
+            $out.failed[] = $label + ": " + $err.message;
+        }
+    }
+    return $out;
+}
+
+# advisoryNotes renders the affected decks as warnings to append to a report.
+# What could not be checked is left to `jvc audit`: an install or update does
+# not depend on it.
+func advisoryNotes(a as Audited) {
+    def out as string init "";
+    for (def d in $a.affected) {
+        for (def one in $d.advisories) {
+            $out = $out + "\nwarning: " + $d.name + " " + $d.version + " is affected by " +
+                advisory.headline($one);
+        }
+    }
+    return $out;
+}
+
+/**
+ * The report of `jvc audit`. It fails for an affected deck, for a deck whose
+ * registry did not answer, and when no deck could be checked at all; a deck no
+ * registry keeps advisories for is listed and does not fail it. Pure.
+ * @param a {Audited} what the registries said
+ * @return {Outcome} the report
+ */
+export func auditReport(a as Audited) as Outcome {
+    def lines as list of string init [];
+    def names as list of string init [];
+    for (def d in $a.affected) {
+        $names[] = $d.name;
+        $lines[] = $d.name + " " + $d.version;
+        for (def one in $d.advisories) {
+            $lines[] = "  " + advisory.headline($one);
+            def range as string init "    affected: " + strings.join($one.affected, " || ");
+            if (not ($one.patched == "")) {
+                $range = $range + "; patched: " + $one.patched;
+            }
+            $lines[] = $range;
+            if (not ($one.url == "")) {
+                $lines[] = "    " + $one.url;
+            }
+        }
+    }
+    for (def s in $a.skipped) {
+        $lines[] = "not checked: " + $s;
+    }
+    for (def f in $a.failed) {
+        $lines[] = "FAIL could not check " + $f;
+    }
+    def head as string init "checked " + convertCount($a.checked) + " deck(s) of " + LOCK_FILE +
+        ": " + convertCount(len($a.affected)) + " affected by security advisories";
+    if (len($names) > 0) {
+        $lines[] = "run `jvc update " + strings.join($names, " ") + "` to move to a version " +
+            "that is not affected, if the constraints allow one";
+    }
+    def message as string init strings.join(lists.concat([$head], $lines), "\n");
+    def unchecked as int init len($a.skipped) + len($a.failed);
+    if (len($names) > 0 or len($a.failed) > 0 or ($a.checked == 0 and $unchecked > 0)) {
+        return fail($message);
+    }
+    return ok($message);
+}
+
+/**
+ * `jvc audit`: check the versions `camcorder.lock` pins against the security
+ * advisories their registries keep. It installs and changes nothing.
+ * @param dir {string} the directory holding the manifest and the lock
+ * @param baseUrl {string} the registry for a scope the mapping does not cover
+ * @return {Outcome} the report (`auditReport`), or why there is nothing to check
+ */
+export func runAudit(dir as string, baseUrl as string) as Outcome {
+    def loc as Located init locate($dir);
+    if (not ($loc.error == "")) {
+        return fail($loc.error);
+    }
+    if ($loc.path == "") {
+        return noManifest($dir);
+    }
+    def m as manifest.Manifest init manifest.load($loc.path);
+    def locked as Locked init readLock($dir);
+    if (not ($locked.error == "")) {
+        return fail($locked.error);
+    }
+    if (not $locked.present) {
+        return fail("no " + LOCK_FILE + " to check; run `jvc install` first");
+    }
+    # As `install` refuses: advisories from another registry than the one the
+    # code came from would answer for a different deck.
+    def conflicts as list of string init lockRegistryConflicts(
+        $locked.decks,
+        $m.registries,
+        $baseUrl);
+    if (len($conflicts) > 0) {
+        return fail(registryConflictReport($conflicts));
+    }
+    return auditReport(auditSet(newMapper($m.registries, $baseUrl), $locked.decks));
 }
 
 /**
@@ -5876,13 +6076,17 @@ func resolveAndApply(
     if (not $graph.ok) {
         return fail("dependency resolution failed: " + $graph.error + unknownSuffix($target));
     }
-    return applySet(
+    def applied as Outcome init applySet(
         $dir,
         $m,
         $graph.decks,
         $why + "\ninstalled " + convertCount(len($graph.decks)) + " deck(s):",
         $runTests,
         $target);
+    if ($applied.ok) {
+        $applied.message = $applied.message + advisoryNotes(auditSet($mapper, $graph.decks));
+    }
+    return $applied;
 }
 
 # unknownSuffix is unknownVersionNote on a line of its own, for a failure
@@ -5979,7 +6183,8 @@ export func runUpdate(
     if (not $applied.ok) {
         return $applied;
     }
-    return ok($applied.message + "\n" + changeReport($before, $graph.decks));
+    return ok($applied.message + "\n" + changeReport($before, $graph.decks) +
+        advisoryNotes(auditSet($mapper, $graph.decks)));
 }
 
 # resolveTargeted resolves an update of only the named decks.
@@ -7391,6 +7596,7 @@ func helpText() {
         "  update [deck...]            advance to the newest allowed versions, relock\n" +
         "      --dev               include [dev-decks]\n" +
         "      --run-untrusted-tests  also run every deck's own tests here, as you\n" +
+        "  audit                       check camcorder.lock against security advisories\n" +
         "  new <name> --from <deck>    scaffold an app frame over an engine deck\n" +
         "      --version C --source URL    the engine's constraint, or a git URL for it\n" +
         "  publish [--remote N] [--repository R] [--tag T]\n" +
@@ -7480,6 +7686,9 @@ func dispatchParsed(args as list of string, command as string, pos as list of st
     }
     if ($command == "check") {
         return runCheck(".");
+    }
+    if ($command == "audit") {
+        return runAudit(".", registryBase($args));
     }
     if ($command == "conflict") {
         return runConflict(".", posAt($pos, 0), posAt($pos, 1));

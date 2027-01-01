@@ -34,6 +34,10 @@ or stale, and says which. `jvc update` always resolves and rewrites the lock.
 `add`, `install` and `update`, directly or as a dependency, with a message naming
 the new deck; a locked version still installs, with a warning. No alias.
 
+**Security advisories.** `jvc audit` checks the locked versions against the
+advisories their registries keep and fails for an affected one; `add`, `update`
+and a resolving `install` warn.
+
 **Checks before running.** `jvc check` asks whether the running interpreter is
 in the deck's `[engines]` allowlist. `jvc install --run-untrusted-tests` (and
 `update`) also runs each fetched deck's own test overlays on this machine, as

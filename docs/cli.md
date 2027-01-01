@@ -29,6 +29,7 @@ so no `-I` flag is needed.
 | `query <deck> [constraint]`          | ask the deck's repository for the best matching version |
 | `install [--dev] [--run-untrusted-tests]` | install exactly what `camcorder.lock` pins (resolving only if it is absent or stale) |
 | `update [deck...] [--dev] [--run-untrusted-tests]` | advance to the newest allowed versions and rewrite the lockfile |
+| `audit`                              | check the versions `camcorder.lock` pins against [security advisories](#security-advisories) |
 | `new <name> --from <deck> [--version C] [--source U]` | scaffold an app frame over an engine deck |
 | `publish [--remote N] [--repository R] [--tag T] [--no-verify]` | validate, run the quality gate, then publish to the repository |
 | `pack [--out D] [--url U] [--operator-command] [--no-verify]` | build a release tarball instead of publishing |
@@ -777,6 +778,39 @@ There is no alias: the old name is never resolved to the new deck's versions,
 since both the `[decks]` entry and every `import "@jennifer/slack/";` have to
 change anyway. A jvc older than the record ignores the field; the move procedure
 yanks the old versions, so it stops choosing them too.
+
+## Security advisories
+
+```sh
+jvc audit
+```
+
+Checks every version `camcorder.lock` pins against the security advisories its
+registry keeps (`GET /advisories`). It installs and changes nothing.
+
+```text
+checked 4 deck(s) of camcorder.lock: 1 affected by security advisories
+@acme/routeros 0.1.0
+  GHSA-9hpw-685q-356f [high] Login token written to the log
+    affected: <0.1.3; patched: 0.1.3
+    https://github.com/acme/deck-routeros/security/advisories/GHSA-9hpw-685q-356f
+run `jvc update @acme/routeros` to move to a version that is not affected, if the constraints allow one
+```
+
+| A deck | Shown as | Exit code |
+| ------ | -------- | --------- |
+| an advisory affects its version | the advisory | 1 |
+| its registry did not answer, or does not know it | `FAIL could not check` | 1 |
+| from `[sources]`, or its registry keeps no advisories | `not checked` | 0, or 1 when no deck could be checked |
+| none of these | counted only | 0 |
+
+There is no option to ignore an advisory. A prerelease is affected when it lies
+in the range: `0.1.3-rc.1` by `<0.1.3`.
+
+`add` warns when the version an install would pick is affected; `update`, and an
+`install` that resolves, warn for every deck they installed. The warning blocks
+nothing, and a registry that does not answer adds none. An `install` from the
+lock does not ask; run `jvc audit` in CI for that.
 
 ## Git sources
 

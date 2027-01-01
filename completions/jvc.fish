@@ -208,6 +208,7 @@ complete -c jvc -n __jvc_needs_verb -a source -d 'resolve a deck from git'
 complete -c jvc -n __jvc_needs_verb -a query -d 'resolve a deck against the repository'
 complete -c jvc -n __jvc_needs_verb -a install -d 'install what camcorder.lock pins'
 complete -c jvc -n __jvc_needs_verb -a update -d 'advance to the newest allowed versions'
+complete -c jvc -n __jvc_needs_verb -a audit -d 'check camcorder.lock against security advisories'
 complete -c jvc -n __jvc_needs_verb -a new -d 'scaffold an app frame over an engine deck'
 complete -c jvc -n __jvc_needs_verb -a publish -d 'run the gate, then publish to the repository'
 complete -c jvc -n __jvc_needs_verb -a pack -d 'build a release tarball instead of publishing'
@@ -227,7 +228,7 @@ complete -c jvc -n __jvc_needs_verb -a help -d 'show the usage summary'
 
 # --registry, only on the verbs that talk to a repository: the manifest verbs,
 # pack, check and version never read it.
-set -l __jvc_remote_verbs query search install sync update upgrade new publish \
+set -l __jvc_remote_verbs query search install sync update upgrade audit new publish \
     yank unyank whoami scopes claim owners trust login logout app
 complete -c jvc -n "__jvc_verb_is $__jvc_remote_verbs" \
     -l registry -r -f -a '(__jvc_registries)' -d 'repository URL'

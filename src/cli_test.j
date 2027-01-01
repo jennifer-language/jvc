@@ -5402,3 +5402,117 @@ func testTheCommandPrintsNoEscapeSequences() {
     testing.assertFalse(strings.contains($r.stdout, "\u001b"));
     testing.assertFalse(strings.contains($r.stdout, "\u0007"));
 }
+
+# --- security advisories -----------------------------------------------------------
+
+# advisedBodies is a registry with a discovery document and the `advisories`
+# feature: @acme/app 1.0.0 is affected, 1.1.0 is not, @acme/clean never.
+func advisedBodies() {
+    def version as string init '"kind":"git","url":"https://example.test/app.git","commit":"' +
+        MOVED_COMMIT + '","yanked":false,"requires":{},"engines":{}}';
+    return {
+        "/.well-known/jennifer-registry ": '{"registry":"test","apis":[{"version":1,' +
+            '"basePath":"/v1"}],"features":["deck","advisories"]}',
+        "/v1/deck @acme/app": '{"name":"@acme/app","versions":{"1.0.0":{"version":"1.0.0",' +
+            '"ref":"1.0.0",' + $version + ',"1.1.0":{"version":"1.1.0","ref":"1.1.0",' +
+            $version + '}}',
+        "/v1/advisories @acme/app": '{"name":"@acme/app","advisories":[{"id":"GHSA-a",' +
+            '"severity":"high","summary":"a flaw","url":"https://x.test/a",' +
+            '"affected":["<1.1.0"],"patched":"1.1.0"}]}',
+        "/v1/advisories @acme/clean": '{"name":"@acme/clean","advisories":[]}'
+    };
+}
+
+# audited locks the named versions at a stand-in registry and runs the audit.
+func audited(bodies as map of string to string, locked as map of string to string) {
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return standInRegistry($srv, $bodies);
+    };
+    def url as string init "http://" + httpd.address($srv);
+    def dir as string init freshDir("audit");
+    runInit($dir, "demo");
+    def decks as list of catalog.Candidate init [];
+    for (def name in $locked) {
+        def c as catalog.Candidate init catalog.candidate($name, $locked[$name]);
+        $c.registry = $url;
+        $decks[] = $c;
+    }
+    writeLock($dir, $decks);
+    def out as Outcome init runAudit($dir, $url);
+    httpd.shutdown($srv);
+    task.wait($t);
+    fs.removeAll($dir);
+    return $out;
+}
+
+func testAuditFailsForAnAffectedVersion() {
+    def out as Outcome init audited(
+        advisedBodies(),
+        {"@acme/app": "1.0.0", "@acme/clean": "1.0.0"});
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "checked 2 deck(s) of camcorder.lock: 1 affected");
+    testing.assertContains($out.message, "@acme/app 1.0.0\n  GHSA-a [high] a flaw");
+    testing.assertContains($out.message, "affected: <1.1.0; patched: 1.1.0");
+    testing.assertContains($out.message, "`jvc update @acme/app`");
+}
+
+func testAuditPassesForAFixedVersion() {
+    def out as Outcome init audited(advisedBodies(), {"@acme/app": "1.1.0"});
+    testing.assertTrue($out.ok);
+    testing.assertContains($out.message, "checked 1 deck(s) of camcorder.lock: 0 affected");
+}
+
+# A deck the registry gives no answer for is a failure, never a pass.
+func testAuditFailsWhenARegistryGivesNoAnswer() {
+    def out as Outcome init audited(
+        advisedBodies(),
+        {"@acme/clean": "1.0.0", "@acme/gone": "1.0.0"});
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "FAIL could not check @acme/gone 1.0.0");
+}
+
+# A registry without the feature is not asked; when that leaves nothing checked,
+# the audit does not pass either.
+func testAuditSaysWhatItCouldNotCheck() {
+    def out as Outcome init audited(movedBodies(), {"@acme/app": "1.0.0"});
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "not checked: @acme/app 1.0.0");
+    def none as list of Affected init [];
+    def mixed as Audited init Audited{
+        checked: 1,
+        affected: $none,
+        skipped: ["@acme/x 1.0.0: from git, not from a registry"],
+        failed: []
+    };
+    testing.assertTrue(auditReport($mixed).ok);
+    testing.assertContains(auditReport($mixed).message, "not checked: @acme/x 1.0.0");
+}
+
+func testAuditNeedsALock() {
+    def dir as string init freshDir("auditnolock");
+    runInit($dir, "demo");
+    def out as Outcome init runAudit($dir, "http://127.0.0.1:1");
+    testing.assertFalse($out.ok);
+    testing.assertContains($out.message, "run `jvc install` first");
+    fs.removeAll($dir);
+}
+
+func testAddWarnsOfAnAffectedVersion() {
+    def srv as httpd.Server init httpd.listen("127.0.0.1:0");
+    def t as task of int init spawn {
+        return standInRegistry($srv, advisedBodies());
+    };
+    def url as string init "http://" + httpd.address($srv);
+    def dir as string init freshDir("auditadd");
+    runInit($dir, "demo");
+    def old as Outcome init runAddFrom($dir, $url, "@acme/app", "1.0.0", false);
+    def newer as Outcome init runAddFrom($dir, $url, "@acme/app", "^1.0.0", false);
+    httpd.shutdown($srv);
+    task.wait($t);
+    fs.removeAll($dir);
+    testing.assertTrue($old.ok);
+    testing.assertContains($old.message, "warning: @acme/app 1.0.0 is affected by GHSA-a [high]");
+    testing.assertTrue($newer.ok);
+    testing.assertFalse(strings.contains($newer.message, "warning"));
+}

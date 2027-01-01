@@ -143,7 +143,7 @@ _jvc() {
     # bash shows no descriptions, so verbs are listed bare; `jvc help` has one
     # line each.
     local commands="init add remove list check conflict engine source
-        query install update new publish pack app registry yank unyank whoami scopes
+        query install update audit new publish pack app registry yank unyank whoami scopes
         claim owners trust login logout version help"
 
     # A flag that takes a value: complete the value, not a verb.
@@ -217,7 +217,7 @@ _jvc() {
     if [[ $cur == -* ]]; then
         local flags=""
         case $verb in
-            query|search|install|sync|update|upgrade|new|publish|yank|unyank\
+            query|search|install|sync|update|upgrade|audit|new|publish|yank|unyank\
                 |whoami|scopes|claim|owners|trust|login|logout|app)
                 flags="--registry" ;;
         esac
